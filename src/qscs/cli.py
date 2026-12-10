@@ -62,10 +62,11 @@ def _scan_parser() -> argparse.ArgumentParser:
 
 
 def _cloud_args(g) -> None:
-    g.add_argument("--aws-profile", help="AWS CLI profile (default: the CLI's default credentials)")
+    g.add_argument("--aws-profile", help="AWS CLI profile(s), comma-separated (default: the CLI's default credentials)")
     g.add_argument("--aws-regions", default="all", help="Comma-separated regions, or 'all' enabled regions (default)")
-    g.add_argument("--gcp-scope", help="projects/ID, folders/NUM or organizations/NUM (default: gcloud's project)")
-    g.add_argument("--azure-subscription", help="Subscription ID (default: az's current subscription)")
+    g.add_argument("--gcp-scope", help="projects/ID, folders/NUM or organizations/NUM, comma-separated "
+                                       "(default: gcloud's project)")
+    g.add_argument("--azure-subscription", help="Subscription ID(s), comma-separated (default: az's current one)")
     g.add_argument("--azure-tenant", help="Tenant root management group, to query every subscription")
     g.add_argument("--cloud-workers", type=int, default=8, help="Parallel read-only calls (default: 8)")
 

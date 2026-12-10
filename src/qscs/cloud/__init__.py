@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import aws, azure, gcp
 from . import runner as _runner
-from .common import SNAPSHOT_SCHEMA, gaps
+from .common import SNAPSHOT_SCHEMA, gaps, not_offered, services_disabled
 
 PROVIDERS = {"aws": aws, "gcp": gcp, "azure": azure}
 
@@ -48,22 +48,40 @@ def collect(opts: CloudOptions, out_dir: Path, runner=None, log=None) -> list[Pa
     runner = runner or _runner.run
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
+    jobs = []  # (provider, label, thunk)
     for p in opts.providers:
-        if log:
-            log(f"Collecting {p} (read-only)...")
         if p == "aws":
-            snap = aws.collect(runner, opts.aws_profile, opts.aws_regions, opts.workers)
+            profiles = _split(opts.aws_profile) or [None]
+            for prof in profiles:
+                jobs.append((p, prof, lambda prof=prof: aws.collect(runner, prof, opts.aws_regions, opts.workers)))
         elif p == "gcp":
-            snap = gcp.collect(runner, opts.gcp_scope, opts.workers)
+            for sc in _split(opts.gcp_scope) or [None]:
+                jobs.append((p, sc, lambda sc=sc: gcp.collect(runner, sc, opts.workers)))
         else:
-            snap = azure.collect(runner, opts.azure_subscription, opts.azure_tenant, opts.workers)
-        path = out_dir / f"{p}.json"
+            for sub in _split(opts.azure_subscription) or [None]:
+                jobs.append((p, sub, lambda sub=sub: azure.collect(runner, sub, opts.azure_tenant, opts.workers)))
+    multi = {p: sum(1 for j in jobs if j[0] == p) > 1 for p in opts.providers}
+    for p, label, thunk in jobs:
+        if log:
+            log(f"Collecting {p}{' ' + label if label else ''} (read-only)...")
+        snap = thunk()
+        name = f"{p}-{_safe(label)}.json" if multi[p] and label else f"{p}.json"
+        path = out_dir / name
         path.write_text(json.dumps(snap, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
         failed = sum(1 for c in snap["calls"] if not c["ok"])
         if log:
-            log(f"  {p}: {len(snap['calls'])} calls, {failed} not checked -> {path}")
+            log(f"  {p}{' ' + label if label else ''}: {len(snap['calls'])} calls, {failed} not checked -> {path}")
         written.append(path)
     return written
+
+
+def _split(v: str | None) -> list[str]:
+    return [x.strip() for x in (v or "").split(",") if x.strip()]
+
+
+def _safe(v: str) -> str:
+    import re
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", v).strip("_")[:80]
 
 
 def load_snapshots(path: Path) -> list[dict]:
@@ -82,15 +100,27 @@ def load_snapshots(path: Path) -> list[dict]:
     return snaps
 
 
+def scope_label(s: dict) -> str:
+    sc = s.get("scope") or {}
+    if s.get("provider") == "aws":
+        return f"{sc.get('profile') or 'default'} ({sc.get('account') or '?'})"
+    if s.get("provider") == "gcp":
+        return str(sc.get("scope") or "?")
+    return str(sc.get("subscription") or sc.get("tenant") or "?")
+
+
 def analyze(path: Path) -> tuple[list, dict]:
     findings, meta = [], {"providers": [], "not_checked": []}
     for s in load_snapshots(path):
         fs = PROVIDERS[s["provider"]].analyze(s)
         findings.extend(fs)
         g = gaps(s)
-        meta["providers"].append({"provider": s["provider"], "scope": s.get("scope"),
+        meta["providers"].append({"provider": s["provider"], "scope": s.get("scope"), "label": scope_label(s),
                                   "collected_at": s.get("collected_at"), "calls": len(s.get("calls") or []),
-                                  "not_checked": len(g), "findings": len(fs)})
+                                  "not_checked": len(g), "not_offered_in_region": not_offered(s),
+                                  "services_not_enabled": services_disabled(s),
+                                  "findings": len(fs)})
         meta["not_checked"].extend(g)
+    meta["providers"].sort(key=lambda p: (p["provider"], p["label"]))
     meta["not_checked"].sort(key=lambda g: (g["provider"] or "", g["check"] or "", g["scope"] or ""))
     return findings, meta

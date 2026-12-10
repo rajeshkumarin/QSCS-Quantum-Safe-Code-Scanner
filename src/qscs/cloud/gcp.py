@@ -10,14 +10,23 @@ PROVIDER = "gcp"
 ASSET_TYPES = [
     "compute.googleapis.com/SslPolicy",
     "compute.googleapis.com/TargetHttpsProxy",
-    "compute.googleapis.com/RegionTargetHttpsProxy",
     "compute.googleapis.com/TargetSslProxy",
     "compute.googleapis.com/SslCertificate",
-    "compute.googleapis.com/RegionSslCertificate",
     "certificatemanager.googleapis.com/Certificate",
     "cloudkms.googleapis.com/CryptoKey",
     "sqladmin.googleapis.com/Instance",
 ]
+# direct read-only list commands used when Cloud Asset Inventory is unavailable: key -> (gcloud args, asset type)
+DIRECT = {
+    "compute.ssl-policies": (["compute", "ssl-policies", "list"], "compute.googleapis.com/SslPolicy"),
+    "compute.target-https-proxies": (["compute", "target-https-proxies", "list"],
+                                     "compute.googleapis.com/TargetHttpsProxy"),
+    "compute.target-ssl-proxies": (["compute", "target-ssl-proxies", "list"], "compute.googleapis.com/TargetSslProxy"),
+    "compute.ssl-certificates": (["compute", "ssl-certificates", "list"], "compute.googleapis.com/SslCertificate"),
+    "certificate-manager.certificates": (["certificate-manager", "certificates", "list"],
+                                         "certificatemanager.googleapis.com/Certificate"),
+    "sql.instances": (["sql", "instances", "list"], "sqladmin.googleapis.com/Instance"),
+}
 
 
 def collect(runner, scope: str | None = None, workers: int = 8) -> dict:
@@ -34,9 +43,58 @@ def collect(runner, scope: str | None = None, workers: int = 8) -> dict:
     flag = {"projects": "--project", "organizations": "--organization", "folders": "--folder"}.get(kind)
     if not flag or not ident:
         raise ValueError("--gcp-scope must be projects/ID, organizations/NUM or folders/NUM")
-    rec.call("asset.list", ["gcloud", "asset", "list", f"{flag}={ident}", "--content-type=resource",
-                            "--asset-types=" + ",".join(ASSET_TYPES), "--format=json", "--quiet"], scope)
-    return rec.snapshot({"scope": scope})
+    r = rec.call("asset.list", ["gcloud", "asset", "list", f"{flag}={ident}", "--content-type=resource",
+                                "--asset-types=" + ",".join(ASSET_TYPES), "--format=json", "--quiet"], scope)
+    if r.ok or kind != "projects":
+        return rec.snapshot({"scope": scope, "method": "cloud-asset-inventory"})
+    # Fallback: per-service list commands (project scope only)
+    rec.calls[-1]["params"]["superseded"] = True
+    pj = ["--project", ident, "--format=json", "--quiet"]
+
+    def direct(item):
+        key, (args, _t) = item
+        rec.call(key, ["gcloud", *args, *pj], scope)
+    rec.parallel(direct, list(DIRECT.items()))
+    locs = rec.call("kms.locations", ["gcloud", "kms", "locations", "list", *pj], scope)
+    loc_ids = [x.get("locationId") for x in (locs.data or [])] if locs.ok and isinstance(locs.data, list) else []
+
+    def rings(loc):
+        rr = rec.call("kms.keyrings", ["gcloud", "kms", "keyrings", "list", "--location", loc, *pj], scope,
+                      {"location": loc})
+        return [x.get("name") for x in (rr.data or [])] if rr.ok and isinstance(rr.data, list) else []
+    # Probe "global" first: a project-level error (API disabled, no permission, billing off) applies to every
+    # location, so record it once instead of once per location.
+    ring_names = rings("global") if "global" in loc_ids else []
+    if rec.calls[-1]["ok"] or "global" not in loc_ids:
+        ring_names += [n for lst in rec.parallel(rings, [x for x in loc_ids if x != "global"]) for n in lst if n]
+
+    def keys(ring):
+        loc = ring.split("/locations/")[1].split("/")[0]
+        rec.call("kms.keys", ["gcloud", "kms", "keys", "list", "--keyring", ring, "--location", loc, *pj], scope,
+                 {"keyring": ring})
+    rec.parallel(keys, ring_names)
+    return rec.snapshot({"scope": scope, "method": "direct-list"})
+
+
+def _assets_from_direct(snap: dict) -> list[dict]:
+    """Convert fallback list output into the Cloud Asset shape the analyser understands."""
+    out = []
+    for key, (_args, atype) in DIRECT.items():
+        for c in calls(snap, key):
+            for item in c["data"] or []:
+                link = item.get("selfLink") or ""
+                if "/compute/v1/" in link:
+                    name = "//compute.googleapis.com/" + link.split("/compute/v1/", 1)[1]
+                elif atype.startswith("sqladmin"):
+                    name = f"//sqladmin.googleapis.com/projects/{item.get('project')}/instances/{item.get('name')}"
+                else:
+                    name = f"//{atype.split('/')[0]}/{item.get('name')}"
+                out.append({"name": name, "assetType": atype, "resource": {"data": item}})
+    for c in calls(snap, "kms.keys"):
+        for item in c["data"] or []:
+            out.append({"name": "//cloudkms.googleapis.com/" + item.get("name", ""),
+                        "assetType": "cloudkms.googleapis.com/CryptoKey", "resource": {"data": item}})
+    return out
 
 
 def _uri(asset_name: str) -> str:
@@ -59,6 +117,7 @@ def analyze(snap: dict) -> list:
     assets = []
     for c in calls(snap, "asset.list"):
         assets.extend(c["data"] or [])
+    assets.extend(_assets_from_direct(snap))
     for a in assets:
         t, name = a.get("assetType", ""), a.get("name", "")
         d = ((a.get("resource") or {}).get("data")) or {}
@@ -69,12 +128,12 @@ def analyze(snap: dict) -> list:
             if alg:
                 F("PQC008", uri, f"minTlsVersion={ver} profile={d.get('profile', 'COMPATIBLE')}",
                   f"SSL policy {d.get('name')} allows {alg.replace('TLS', 'TLS ')}", "compute", name, algorithm=alg)
-        elif t.endswith("TargetHttpsProxy") or t == "compute.googleapis.com/TargetSslProxy":
+        elif t in ("compute.googleapis.com/TargetHttpsProxy", "compute.googleapis.com/TargetSslProxy"):
             if not d.get("sslPolicy"):
                 F("PQC008", uri, "sslPolicy=(none) -> Google default (COMPATIBLE, TLS 1.0 minimum)",
                   f"Proxy {d.get('name')} has no SSL policy, so clients may still use TLS 1.0", "compute", name,
                   algorithm="TLS1.0")
-        elif t.endswith("SslCertificate"):
+        elif t == "compute.googleapis.com/SslCertificate":
             out.extend(cert_findings(d.get("certificate") or "", uri, f"{d.get('type', '').lower()} SSL certificate",
                                      provider=PROVIDER, service="compute", resource=name))
         elif t == "certificatemanager.googleapis.com/Certificate":

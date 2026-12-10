@@ -1,6 +1,6 @@
 # QSCS – Quantum-Safe Code Scanner
 
-Version 2.0.0. A read-only, dependency-free scanner that inventories cryptography across source code, configuration,
+Version 2.0.1. A read-only, dependency-free scanner that inventories cryptography across source code, configuration,
 certificates, keys, dependency manifests and (new in 2.0) live AWS, GCP and Azure resources, classifies every finding for post-quantum (PQC) migration, and writes
 terminal, JSON, HTML, SARIF 2.1.0 and CycloneDX 1.7/1.6 CBOM reports.
 

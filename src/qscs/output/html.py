@@ -52,11 +52,11 @@ def render(result, snippets: bool = True) -> str:
     cloud = getattr(result, "cloud", None)
     cloud_html = ""
     if cloud:
-        prov = "".join(f"<tr><td>{e(p['provider'])}</td><td><code>{e(str(p['scope']))}</code></td>"
+        prov = "".join(f"<tr><td>{e(p['provider'])}</td><td><code>{e(str(p.get('label') or p['scope']))}</code></td>"
                        f"<td>{e(str(p['collected_at']))}</td><td>{p['calls']}</td><td>{p['findings']}</td>"
                        f"<td>{p['not_checked']}</td></tr>" for p in cloud["providers"])
         gaps = "".join(f'<tr class="gap"><td>{e(g["provider"] or "")}</td><td><code>{e(g["check"] or "")}</code></td>'
-                       f'<td>{e(g["scope"] or "")}</td><td>{e(g["reason"] or "")}</td><td><small>{e(g["detail"])}'
+                       f'<td>{e(g["scope"] or "")}</td><td>{e(g["reason"] or "")}</td><td>{g.get("count", 1)}</td><td><small>{e(g["detail"])}'
                        "</small></td></tr>" for g in cloud["not_checked"])
         cloud_html = ("<h2>Cloud inventory (read-only)</h2><table><thead><tr><th>Provider</th><th>Scope</th>"
                       "<th>Collected</th><th>Calls</th><th>Findings</th><th>Not checked</th></tr></thead>"
@@ -65,7 +65,7 @@ def render(result, snippets: bool = True) -> str:
             cloud_html += ("<h2>Not checked</h2><p class=\"note\">These checks failed (permissions, disabled "
                            "service, region not enabled). A gap is not a pass: grant read access or confirm the "
                            "service is unused.</p><table><thead><tr><th>Provider</th><th>Check</th><th>Scope</th>"
-                           f"<th>Reason</th><th>Detail</th></tr></thead><tbody>{gaps}</tbody></table>")
+                           f"<th>Reason</th><th>Calls</th><th>Detail</th></tr></thead><tbody>{gaps}</tbody></table>")
     cards = "".join(f'<div class="card"><span class="{s}">{s}</span><b>{counts[s]}</b></div>' for s in SEVERITIES)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">

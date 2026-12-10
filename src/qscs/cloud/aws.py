@@ -63,6 +63,8 @@ def collect(runner, profile: str | None = None, regions: str | None = None, work
             rec.call("iot.describe-domain-configuration", aws("iot", "describe-domain-configuration",
                                                                "--domain-configuration-name", name, region=rg),
                      rg, {"name": name})
+        if dcs.ok:
+            rec.call("iot.list-things", aws("iot", "list-things", "--max-items", "1", region=rg), rg)
         cas = rec.call("iot.list-ca-certificates", aws("iot", "list-ca-certificates", region=rg), rg)
         for c in ((cas.data or {}).get("certificates") or []) if cas.ok else []:
             cid = c.get("certificateId")
@@ -189,9 +191,12 @@ def analyze(snap: dict) -> list:
                 continue
             uri = _uri(acct, c["scope"], "acm", s.get("DomainName"))
             snip = f"{s.get('KeyAlgorithm')} {s.get('Type', '')} inUse={s.get('InUse')} notAfter={s.get('NotAfter', '')}"
+            extra = {}
+            if s.get("Status") in ("EXPIRED", "REVOKED", "FAILED", "VALIDATION_TIMED_OUT", "INACTIVE"):
+                extra = {"non_security_use": True, "note": f"certificate is {s.get('Status')}: delete it"}
             F("PQC001" if alg == "RSA" else "PQC002", uri, snip, None, "acm", s.get("CertificateArn"),
               algorithm=alg, param=param, function=SIG, not_after=str(s.get("NotAfter", "")) or None,
-              status=s.get("Status"))
+              status=s.get("Status"), **extra)
     # ---- Private CA
     for c in calls(snap, "acm-pca.list-certificate-authorities"):
         for ca in (c["data"] or {}).get("CertificateAuthorities") or []:
@@ -233,16 +238,36 @@ def analyze(snap: dict) -> list:
               param="256")
     # ---- IoT Core
     io = pol["iot"]
+    in_use = set()  # regions where IoT Core is actually used: things, registered CAs or custom endpoints
+    for c in calls(snap, "iot.list-things"):
+        if (c["data"] or {}).get("things"):
+            in_use.add(c["scope"])
+    for c in calls(snap, "iot.list-ca-certificates"):
+        if (c["data"] or {}).get("certificates"):
+            in_use.add(c["scope"])
+    groups: dict = {}
     for c in calls(snap, "iot.describe-domain-configuration"):
         d = c["data"] or {}
         if d.get("domainConfigurationStatus") == "DISABLED":
             continue
-        name = d.get("domainConfigurationName") or c["params"].get("name")
+        name = d.get("domainConfigurationName") or c["params"].get("name") or ""
+        if not name.startswith("iot:"):
+            in_use.add(c["scope"])
         given = (d.get("tlsConfig") or {}).get("securityPolicy")
         sp = given or io["default_policy"]
-        uri = _uri(acct, c["scope"], "iot", "domain", name)
-        snip = f"securityPolicy={sp}{'' if given else ' (default)'} domain={d.get('domainName', '')}"
-        arn = d.get("domainConfigurationArn") or name
+        # AWS-created default endpoints (iot:Data-ATS, iot:CredentialProvider, iot:Jobs) share one finding per region
+        key = (c["scope"], sp, "default" if name.startswith("iot:") else name)
+        g = groups.setdefault(key, {"names": [], "domains": [], "arns": [], "given": given})
+        g["names"].append(name)
+        g["domains"].append(d.get("domainName", ""))
+        g["arns"].append(d.get("domainConfigurationArn") or name)
+    for (region, sp, kind), g in sorted(groups.items()):
+        if kind == "default" and region not in in_use:
+            continue  # default endpoints exist in every region; ignore where IoT is unused
+        name = ", ".join(sorted(g["names"]))
+        uri = _uri(acct, region, "iot", "domain", "default" if kind == "default" else kind)
+        snip = f"securityPolicy={sp}{'' if g['given'] else ' (default)'} endpoints={name}"
+        arn = ",".join(sorted(g["arns"]))
         if re.search(io["legacy_regex"], sp):
             F("PQC008", uri, snip, f"IoT Core endpoint {name} allows TLS 1.0/1.1", "iot", arn, algorithm="TLS1.0")
         if re.search(io["tls12_max_regex"], sp):

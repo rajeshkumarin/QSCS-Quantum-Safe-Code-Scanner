@@ -33,6 +33,7 @@ ALLOWED: dict[str, set[tuple[str, ...]]] = {
         ("iot", "describe-domain-configuration"),
         ("iot", "list-ca-certificates"),
         ("iot", "describe-ca-certificate"),
+        ("iot", "list-things"),
         ("transfer", "list-servers"),
         ("transfer", "describe-server"),
         ("transfer", "list-host-keys"),
@@ -41,6 +42,16 @@ ALLOWED: dict[str, set[tuple[str, ...]]] = {
     "gcloud": {
         ("config", "get-value"),
         ("asset", "list"),
+        # fallback when Cloud Asset Inventory is not enabled or not permitted
+        ("compute", "ssl-policies", "list"),
+        ("compute", "target-https-proxies", "list"),
+        ("compute", "target-ssl-proxies", "list"),
+        ("compute", "ssl-certificates", "list"),
+        ("certificate-manager", "certificates", "list"),
+        ("sql", "instances", "list"),
+        ("kms", "locations", "list"),
+        ("kms", "keyrings", "list"),
+        ("kms", "keys", "list"),
     },
     "az": {
         ("account", "show"),
@@ -57,15 +68,19 @@ for _cmds in ALLOWED.values():  # the allowlist itself must be read-only
         assert _READ_VERB.match(_c[-1]), _c
 
 _ERRORS = [
+    ("not-in-region", re.compile(r"Could not connect to the endpoint URL: \"https://[\w.-]+\.[a-z]{2}-[a-z]+-\d\."
+                                 r"amazonaws\.com", re.I)),
+    ("service-disabled", re.compile(r"has not been used in project|not enabled on project|SERVICE_DISABLED|"
+                                    r"API has not been used|it is disabled|Billing is disabled", re.I)),
     ("access-denied", re.compile(r"AccessDenied|UnauthorizedOperation|not authorized|PERMISSION_DENIED|"
-                                 r"AuthorizationFailed|Forbidden|does not have (secrets|keys|certificates) "
+                                 r"AuthorizationFailed|Forbidden|Required '[\w.]+' permission|does not have (secrets|keys|certificates) "
                                  r"(list|get) permission|ForbiddenByRbac", re.I)),
     ("auth", re.compile(r"Unable to locate credentials|InvalidClientTokenId|ExpiredToken|Token has expired|"
                         r"az login|gcloud auth login|Reauthentication|credentials.*(expired|invalid)|"
                         r"The SSO session", re.I)),
     ("unavailable", re.compile(r"Could not connect to the endpoint|OptInRequired|SubscriptionRequired|"
                                r"not supported in this region|UnrecognizedClientException|SERVICE_DISABLED|"
-                               r"has not been used in project|is not enabled|InvalidAction", re.I)),
+                               r"InvalidAction", re.I)),
 ]
 
 

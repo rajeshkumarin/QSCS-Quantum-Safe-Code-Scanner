@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.0.1 (2026-12-10)
+
+Fixes from the first runs against real AWS and GCP accounts.
+
+### Fixed
+- GCP: an invalid asset type (`RegionTargetHttpsProxy`, `RegionSslCertificate`) made every Cloud Asset Inventory call fail.
+- GCP: when Cloud Asset Inventory is disabled or not permitted, QSCS now falls back to read-only per-service list commands (compute SSL policies, proxies, certificates; Certificate Manager; Cloud SQL; Cloud KMS).
+- AWS IoT Core: AWS-created default endpoints exist in every region. They are now reported only where IoT is used (things, registered CAs or custom endpoints), as one finding per region.
+- Expired, revoked or failed ACM certificates are info ("delete it").
+
+### Changed
+- `--aws-profile`, `--gcp-scope` and `--azure-subscription` accept comma-separated lists; each writes its own snapshot file.
+- "Not checked" groups identical failures and shows a count. A service that does not exist in a region, or an API that is not enabled in a project, is no longer a gap: they are counted as `not_offered_in_region` and `services_not_enabled`.
+- Errors are re-classified from the stored message when a snapshot is analysed, so older snapshots benefit from classifier fixes.
+- KMS key-ring discovery probes `global` first and stops on project-level errors.
+- Text and HTML reports label each cloud scope (profile and account, or project).
+
 ## 2.0.0 (2026-12-10)
 
 ### Added: read-only cloud inventory

@@ -43,10 +43,12 @@ def render(result, min_severity: str = "low", color: bool = False, new_only: boo
     if cloud:
         out.append("")
         for pr in cloud["providers"]:
-            out.append(f"Cloud {pr['provider']}: {pr['calls']} read-only calls, {pr['findings']} findings, "
+            out.append(f"Cloud {pr['provider']} {pr.get('label', '')}: {pr['calls']} read-only calls, {pr['findings']} findings, "
                        f"{pr['not_checked']} not checked (collected {pr['collected_at']})")
         for g in cloud["not_checked"][:15]:
-            out.append(f"  not checked: {g['provider']} {g['check']} [{g['scope']}] {g['reason']}")
+            n = g.get("count", 1)
+            out.append(f"  not checked: {g['provider']} {g['check']} [{g['scope']}] {g['reason']}"
+                       + (f" (x{n})" if n > 1 else ""))
         if len(cloud["not_checked"]) > 15:
             out.append(f"  ... {len(cloud['not_checked']) - 15} more in the JSON/HTML report")
     if not act:

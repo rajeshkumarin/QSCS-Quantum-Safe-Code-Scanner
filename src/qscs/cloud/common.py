@@ -58,13 +58,40 @@ def calls(snap: dict, key: str):
             yield c
 
 
+def _kind(c: dict) -> str | None:
+    """Re-classify from the stored message so older snapshots benefit from classifier fixes."""
+    from .runner import _classify
+    k = c.get("error_kind")
+    if k in ("cli-missing", "timeout") or not c.get("error"):
+        return k
+    new = _classify(c["error"])
+    return k if new == "error" and k else new
+
+
 def gaps(snap: dict) -> list[dict]:
-    out = []
+    """Failed checks, with identical failures (same check, scope and reason) grouped and counted."""
+    grouped: dict = {}
     for c in snap.get("calls") or []:
-        if not c.get("ok"):
-            out.append({"provider": snap.get("provider"), "check": c.get("key"), "scope": c.get("scope"),
-                        "reason": c.get("error_kind"), "detail": (c.get("error") or "")[:300]})
-    return out
+        if c.get("ok") or (c.get("params") or {}).get("superseded"):
+            continue
+        kind = _kind(c)
+        if kind in ("not-in-region", "service-disabled"):
+            continue
+        key = (c.get("key"), c.get("scope"), kind)
+        g = grouped.setdefault(key, {"provider": snap.get("provider"), "check": c.get("key"), "scope": c.get("scope"),
+                                     "reason": kind, "detail": (c.get("error") or "")[:300], "count": 0})
+        g["count"] += 1
+    return list(grouped.values())
+
+
+def not_offered(snap: dict) -> int:
+    return sum(1 for c in snap.get("calls") or [] if not c.get("ok") and _kind(c) == "not-in-region")
+
+
+def services_disabled(snap: dict) -> list[str]:
+    return sorted({f"{c.get('key')} [{c.get('scope')}]" for c in snap.get("calls") or []
+                   if not c.get("ok") and _kind(c) == "service-disabled"
+                   and not (c.get("params") or {}).get("superseded")})
 
 
 def cfind(rule: str, uri: str, snippet: str, message: str, *, provider: str, service: str, resource: str,

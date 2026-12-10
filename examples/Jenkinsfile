@@ -3,7 +3,7 @@
 pipeline {
     agent any
     environment {
-        QSCS_VERSION = 'v2.0.0'                       // pin a reviewed tag
+        QSCS_VERSION = 'v2.0.1'                       // pin a reviewed tag
         QSCS_HOME    = "${WORKSPACE_TMP}/qscs-tool"
         QSCS_OUT     = "${WORKSPACE_TMP}/qscs-report"
     }

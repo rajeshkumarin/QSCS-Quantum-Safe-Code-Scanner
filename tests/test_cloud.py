@@ -85,6 +85,8 @@ def fake_aws(argv):
         name = _arg(argv, "--domain-configuration-name")
         tls = {} if name == "iot:Data-ATS" else {"securityPolicy": "IoTSecurityPolicy_TLS12_1_0_2016_01"}
         return CallResult(True, {"domainConfigurationName": name, "tlsConfig": tls, "domainName": f"{name}.iot"})
+    if path == ("iot", "list-things"):
+        return CallResult(True, {"things": [{"thingName": "car-1"}]})
     if path == ("iot", "list-ca-certificates"):
         return CallResult(True, {"certificates": [{"certificateId": "ca1"}]})
     if path == ("iot", "describe-ca-certificate"):
@@ -211,7 +213,7 @@ def test_aws_findings(snapshot):
     kms = {f.file.rsplit("/", 1)[-1]: f for f in r.findings if "/kms/" in f.file}
     assert set(kms) == {"k-rsa", "k-ec", "k-mldsa", "k-sym"}  # PendingDeletion skipped
     assert kms["k-mldsa"].rule_id == "PQC010" and kms["k-mldsa"].severity == "info"
-    ats = [f for f in r.findings if "iot:Data-ATS" in f.file]
+    ats = [f for f in r.findings if f.file.endswith("iot/domain/default")]
     assert [f.klass for f in ats] == ["pq-not-available"] and ats[0].severity == "low"
     assert {f.rule_id for f in r.findings if "domain/legacy" in f.file} == {"PQC008", "PQC016", "PQC017"}
     assert _by(r, "PQC002", "iot/ca/ca1")[0].param == "P-256"
@@ -283,7 +285,7 @@ def test_cli_cloud_collect_and_scan(monkeypatch, tmp_path, capsys):
     assert rep["target"] == "(cloud only)" and rep["summary"]["files_scanned"] == 0
     rc = cli.main(["scan", str(tmp_path), "--cloud", "gcp", "--gcp-scope", "projects/p1", "-o", str(out), "--quiet"])
     assert rc == 0 and (out / "cloud-snapshot" / "gcp.json").exists()
-    assert "Cloud gcp:" in capsys.readouterr().out
+    assert "Cloud gcp projects/p1:" in capsys.readouterr().out
     assert cli.main(["scan", "--cloud-only", "-o", str(out)]) == 2
 
 
@@ -293,3 +295,78 @@ def test_bad_gcp_scope_and_provider(tmp_path):
     from qscs.cloud import parse_providers
     with pytest.raises(ValueError):
         parse_providers("aws,oracle")
+
+
+def test_multiple_profiles_write_separate_snapshots(tmp_path):
+    d = tmp_path / "s"
+    collect(CloudOptions(providers=["aws"], aws_profile="a, b", aws_regions="ap-northeast-1"), d, runner=fake_all)
+    assert sorted(p.name for p in d.iterdir()) == ["aws-a.json", "aws-b.json"]
+    r = scan(".", ScanOptions(cloud_snapshot=d, code=False))
+    assert len(r.cloud["providers"]) == 2
+
+
+def test_iot_defaults_skipped_where_unused_and_missing_service_is_not_a_gap(tmp_path):
+    def runner(argv):
+        path, region = command_path(argv), _arg(argv, "--region")
+        if region == "eu-west-1" and path[0] == "iot":
+            if path == ("iot", "list-domain-configurations"):
+                return CallResult(True, {"domainConfigurations": [{"domainConfigurationName": "iot:Data-ATS"},
+                                                                  {"domainConfigurationName": "iot:Jobs"}]})
+            if path == ("iot", "describe-domain-configuration"):
+                return CallResult(True, {"domainConfigurationName": _arg(argv, "--domain-configuration-name")})
+            return CallResult(True, {"things": [], "certificates": []})
+        if region == "ap-northeast-3" and path[0] == "iot":
+            return cloud_runner.CallResult(False, error_kind="not-in-region", error='aws: [ERROR]: Could not connect '
+                                           'to the endpoint URL: "https://iot.ap-northeast-3.amazonaws.com/x"')
+        return fake_aws(argv)
+    d = tmp_path / "s"
+    collect(CloudOptions(providers=["aws"], aws_regions="ap-northeast-1,eu-west-1,ap-northeast-3"), d, runner=runner)
+    r = scan(".", ScanOptions(cloud_snapshot=d, code=False))
+    iot = sorted({f.file for f in r.findings if "/iot/domain/" in f.file})
+    assert iot == ["aws://111122223333/ap-northeast-1/iot/domain/default",
+                   "aws://111122223333/ap-northeast-1/iot/domain/legacy"]
+    assert not any(g["scope"] == "ap-northeast-3" and g["check"].startswith("iot") for g in r.cloud["not_checked"])
+    assert r.cloud["providers"][0]["not_offered_in_region"] == 2
+
+
+def test_not_in_region_error_classification():
+    msg = 'aws: [ERROR]: Could not connect to the endpoint URL: "https://iot.ap-northeast-3.amazonaws.com/x"'
+    assert cloud_runner._classify(msg) == "not-in-region"
+    assert cloud_runner._classify('Could not connect to the endpoint URL: "http://127.0.0.1:9/"') == "unavailable"
+
+
+def test_gcp_falls_back_to_direct_lists(tmp_path):
+    def runner(argv):
+        check_allowed(argv)
+        path = command_path(argv)
+        if path == ("asset", "list"):
+            return CallResult(False, error_kind="service-disabled", error="Cloud Asset API has not been used")
+        if path == ("compute", "ssl-policies", "list"):
+            return CallResult(True, [{"name": "old", "profile": "COMPATIBLE", "selfLink":
+                                      "https://www.googleapis.com/compute/v1/projects/p2/global/sslPolicies/old"}])
+        if path == ("compute", "ssl-certificates", "list"):
+            return CallResult(True, [{"name": "c", "type": "MANAGED", "certificate": EC_PEM, "selfLink":
+                                      "https://www.googleapis.com/compute/v1/projects/p2/global/sslCertificates/c"}])
+        if path == ("certificate-manager", "certificates", "list"):
+            return CallResult(False, error_kind="service-disabled", error="API not enabled on project")
+        if path == ("kms", "locations", "list"):
+            return CallResult(True, [{"locationId": "global"}, {"locationId": "asia-northeast1"}])
+        if path == ("kms", "keyrings", "list"):
+            loc = _arg(argv, "--location")
+            return CallResult(True, [{"name": f"projects/p2/locations/{loc}/keyRings/r"}] if loc == "global" else [])
+        if path == ("kms", "keys", "list"):
+            return CallResult(True, [{"name": "projects/p2/locations/global/keyRings/r/cryptoKeys/sign",
+                                      "purpose": "ASYMMETRIC_SIGN",
+                                      "versionTemplate": {"algorithm": "RSA_SIGN_PKCS1_2048_SHA256"}}])
+        if path == ("sql", "instances", "list"):
+            return CallResult(False, error_kind="access-denied", error="PERMISSION_DENIED")
+        return CallResult(True, [])
+    d = tmp_path / "s"
+    collect(CloudOptions(providers=["gcp"], gcp_scope="projects/p2"), d, runner=runner)
+    r = scan(".", ScanOptions(cloud_snapshot=d, code=False))
+    assert _by(r, "PQC008", "sslPolicies/old")
+    assert _by(r, "PQC002", "sslCertificates/c")[0].param == "P-256"
+    assert _by(r, "PQC001", "cryptoKeys/sign")[0].param == "2048"
+    # the superseded Asset call and a disabled API are not gaps; a permission error is
+    assert [g["check"] for g in r.cloud["not_checked"]] == ["sql.instances"]
+    assert r.cloud["providers"][0]["services_not_enabled"] == ["certificate-manager.certificates [projects/p2]"]

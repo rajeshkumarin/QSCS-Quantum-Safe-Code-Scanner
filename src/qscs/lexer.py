@@ -54,7 +54,7 @@ SUFFIX_LANG = {
     ".c": "c", ".h": "c", ".cc": "c", ".cpp": "c", ".cxx": "c", ".hpp": "c", ".hh": "c", ".hxx": "c", ".m": "c",
     ".mm": "c", ".java": "java", ".scala": "java", ".sc": "java", ".groovy": "java", ".gradle": "java",
     ".dart": "java", ".sol": "java", ".proto": "c", ".cs": "csharp", ".fs": "csharp", ".vb": "plain",
-    ".go": "go", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".vue": "js",
+    ".go": "go", ".js": "js", ".gs": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".vue": "js",
     ".svelte": "js", ".rs": "rust", ".swift": "swift", ".kt": "kotlin", ".kts": "kotlin", ".php": "php",
     ".py": "python", ".pyi": "python", ".rb": "ruby", ".rake": "ruby", ".sh": "shell", ".bash": "shell",
     ".zsh": "shell", ".ksh": "shell", ".ps1": "powershell", ".psm1": "powershell", ".yaml": "hash", ".yml": "hash",

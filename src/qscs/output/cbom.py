@@ -57,8 +57,10 @@ def to_cbom(result, spec: str = "1.7", timestamp: str | None = None) -> dict:
     alg_of: dict[str, str] = {}
 
     def note(ref, f):
-        occ.setdefault(ref, []).append({"location": f.file, "line": max(f.line, 1),
-                                        "additionalContext": f"{f.rule_id} {f.severity}"})
+        o = {"location": f.file, "additionalContext": f"{f.rule_id} {f.severity}"}
+        if f.line > 0:
+            o["line"] = f.line
+        occ.setdefault(ref, []).append(o)
         if ref not in worst or SEV_RANK[f.severity] < SEV_RANK[worst[ref]]:
             worst[ref] = f.severity
         rules.setdefault(ref, set()).add(f.rule_id)
@@ -160,8 +162,8 @@ def to_cbom(result, spec: str = "1.7", timestamp: str | None = None) -> dict:
         c = comps[ref]
         if ref in occ:
             seen, items = set(), []
-            for o in sorted(occ[ref], key=lambda o: (o["location"], o["line"], o["additionalContext"])):
-                k = (o["location"], o["line"], o["additionalContext"])
+            for o in sorted(occ[ref], key=lambda o: (o["location"], o.get("line", 0), o["additionalContext"])):
+                k = (o["location"], o.get("line", 0), o["additionalContext"])
                 if k not in seen:
                     seen.add(k)
                     items.append(o)

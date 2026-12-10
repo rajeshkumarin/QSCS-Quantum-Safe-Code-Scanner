@@ -26,8 +26,8 @@ _SECRET_KV = re.compile(
 _LONG_B64 = re.compile(r"[A-Za-z0-9+/=_-]{40,}")
 _TEST_PATH = re.compile(
     r"(?i)(^|/)(tests?|testing|__tests__|spec|specs|testdata|test-data|test_data|fixtures?|mocks?|examples?|"
-    r"samples?|demos?|benchmarks?)(/|$)|(^|/)(test_[^/]*\.py|[^/]*_test\.(go|py|rb)|[^/]*\.(test|spec)\.[jt]sx?|"
-    r"[^/]*Tests?\.(java|kt|cs|scala|swift))$")
+    r"samples?|demos?|benchmarks?|tests?[-_][^/]*|[^/]*[-_]tests?|test_?ca)(/|$)|(^|/)(test_[^/]*\.py|[^/]*_test\.(go|py|rb)|[^/]*\.(test|spec)\.[jt]sx?|"
+    r"[^/]*Tests?\.(java|kt|cs|scala|swift)|tests?\.rs|[^/]*_tests?\.rs)$")
 
 
 _IMPORT = re.compile(r"^\s*(?:import\b|from\s+[\w.]+\s+import\b|#\s*include\b|using\s+[\w.]+\s*;|require(?:_once)?\b|"
@@ -63,6 +63,50 @@ def _contextualise(findings: list[Finding], raw_lines: list[str], lang: str) -> 
                 elif pinned:
                     f.extras["non_security_use"] = True
                     f.extras["note"] = "covered by the PQC016 finding on this line"
+
+
+_NAMING_DIGEST = re.compile(
+    r"(?i)\b\w*(name|_id|id|key|cache\w*|etag|tag|slug|label\w*|job|version|revision|hash)\s*=\s*"
+    r"([^\n]*\.hex(digest)?\(\)|(md5|sha1)\()")
+_STRONG_CHANNELS = ("config", "certificate", "ast", "secret", "dependency")
+
+
+def _file_level(findings: list[Finding], raw_lines: list[str]) -> None:
+    """Hashes used only to build names are not security use; repeated bare references to an
+    algorithm in one file are reported once at full severity, the rest as info."""
+    for f in findings:
+        if f.algorithm in ("MD5", "SHA-1", "MD4") and f.channel not in ("comment", "doc"):
+            window = "\n".join(raw_lines[f.line - 1:f.line + 3])
+            if _NAMING_DIGEST.search(window):
+                f.extras["non_security_use"] = True
+                f.extras["note"] = "digest used to derive a name or identifier"
+    first: dict[tuple, int] = {}
+    strong: dict[str, int] = {}
+    near: dict[str, list[int]] = {}
+    for f in findings:
+        if f.algorithm and f.channel in _STRONG_CHANNELS:
+            near.setdefault(f.algorithm, []).append(f.line)
+        if f.algorithm and (f.channel in _STRONG_CHANNELS or f.param):
+            strong.setdefault(f.algorithm, f.line)
+    for f in sorted(findings, key=lambda x: x.line):
+        if f.channel not in ("code", "string", "pattern") or f.extras.get("non_security_use"):
+            continue
+        if f.rule_id.startswith("DEP") or not f.algorithm:
+            continue
+        close = [ln for ln in near.get(f.algorithm, ()) if ln != f.line and abs(ln - f.line) <= 3]
+        if close:
+            f.extras["repeat_of"] = close[0]
+            continue
+        if f.param:
+            continue
+        key = (f.rule_id, f.algorithm)
+        anchor = strong.get(f.algorithm)
+        if anchor is not None and anchor != f.line:
+            f.extras["repeat_of"] = anchor
+        elif key in first:
+            f.extras["repeat_of"] = first[key]
+        else:
+            first[key] = f.line
 
 
 def redact(line: str) -> str:
@@ -191,7 +235,11 @@ def _analyze(rel: str, raw: bytes, profile_id: str) -> FileResult:
         if not (lang == "python" and doc_lines is not None and any(f.channel == "ast" for f in findings)):
             _infer_sizes(findings, [ln if not _IMPORT.match(ln) else "" for ln in code_lines])
     findings = _merge(findings)
+    if is_dependency_file(rel):
+        dep_lines = {f.line for f in findings if f.channel == "dependency"}
+        findings = [f for f in findings if not (f.channel in ("code", "string") and f.line in dep_lines)]
     _contextualise(findings, raw_lines, lang)
+    _file_level(findings, raw_lines)
     findings = [f for f in findings if not f.extras.get("drop")]
     test = is_test_path(rel)
     for f in findings:
@@ -216,6 +264,8 @@ class ScanOptions:
     jobs: int = 0
     profile: str = "nist"
     baseline: Path | None = None
+    cloud_snapshot: Path | None = None   # directory or file of qscs-cloud-snapshot/1 JSON
+    code: bool = True                    # False: cloud-only run
 
 
 @dataclass
@@ -229,6 +279,7 @@ class ScanResult:
     skipped: dict
     warnings: list
     baseline_used: bool = False
+    cloud: dict | None = None
 
     def active(self):
         return [f for f in self.findings if f.suppressed is None]
@@ -254,6 +305,7 @@ class ScanResult:
                 "by_rule": dict(sorted(Counter(f.rule_id for f in act).items())),
             },
             "warnings": sorted(self.warnings),
+            "cloud": self.cloud,
             "findings": [f.to_dict(snippets) for f in self.findings],
         }
 
@@ -270,9 +322,12 @@ def scan(target: str | Path, opts: ScanOptions | None = None) -> ScanResult:
     opts = opts or ScanOptions()
     profile = load_profile(opts.profile)
     root = Path(target).expanduser().resolve()
-    if not root.is_dir():
+    if opts.code and not root.is_dir():
         raise ValueError(f"Target is not a directory: {target}")
-    cands, skipped = discover(root, opts.excludes, opts.exclude_paths, opts.max_bytes)
+    if opts.code:
+        cands, skipped = discover(root, opts.excludes, opts.exclude_paths, opts.max_bytes)
+    else:
+        cands, skipped = [], {}
     jobs = _jobs(len(cands), opts.jobs)
     if jobs == 1:
         results = [analyze_file(c, profile.id) for c in cands]
@@ -290,10 +345,18 @@ def scan(target: str | Path, opts: ScanOptions | None = None) -> ScanResult:
             findings.extend(r.findings)
         else:
             skipped[r.status] = skipped.get(r.status, 0) + 1
+    cloud_meta = None
+    if opts.cloud_snapshot:
+        from .cloud import analyze as analyze_cloud
+        cfs, cloud_meta = analyze_cloud(Path(opts.cloud_snapshot))
+        for f in cfs:
+            classify(f, profile)
+        findings.extend(cfs)
     findings.sort(key=lambda f: f.sort_key())
     assign_fingerprints(findings)
     used = False
     if opts.baseline:
         apply_baseline(findings, load_baseline(Path(opts.baseline)))
         used = True
-    return ScanResult(str(target), root, profile.id, profile.name, findings, scanned, skipped, warnings, used)
+    return ScanResult(str(target) if opts.code else "(cloud only)", root, profile.id, profile.name, findings, scanned,
+                      skipped, warnings, used, cloud_meta)

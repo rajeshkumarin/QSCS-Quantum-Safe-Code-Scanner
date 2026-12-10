@@ -1,6 +1,7 @@
 """Command-line interface.
 
     qscs [scan] [TARGET] [options]     scan a repository (default command)
+    qscs cloud collect --cloud aws,gcp,azure [-o DIR]   read-only cloud snapshot
     qscs diff OLD.cbom.json NEW.cbom.json
     qscs bench CORPUS_DIR
     qscs rules
@@ -22,7 +23,7 @@ EXIT_OK, EXIT_THRESHOLD, EXIT_ERROR = 0, 1, 2
 
 def _scan_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="qscs", description="Read-only cross-language cryptography and post-quantum "
-                                "readiness scanner.", epilog="Subcommands: diff, bench, rules (run 'qscs diff -h').")
+                                "readiness scanner.", epilog="Subcommands: cloud collect, diff, bench, rules (run 'qscs cloud -h').")
     p.add_argument("target", nargs="?", default=".", help="Directory to scan (default: .)")
     p.add_argument("--format", "-f", action="append", default=None,
                    help="Output format(s): text, json, html, sarif, cbom, all. Repeat or comma-separate. Default: text")
@@ -47,7 +48,37 @@ def _scan_parser() -> argparse.ArgumentParser:
     p.add_argument("--quiet", "-q", action="store_true", help="Text output: summary only")
     p.add_argument("--no-color", action="store_true", help="Disable ANSI colours")
     p.add_argument("--version", action="version", version=f"qscs {__version__}")
+    c = p.add_argument_group("cloud (read-only)")
+    c.add_argument("--cloud", metavar="PROVIDERS",
+                   help="Collect and analyse cloud resources: aws, gcp, azure, all (comma-separated). Snapshot is "
+                        "written to OUTPUT_DIR/cloud-snapshot/")
+    c.add_argument("--cloud-snapshot", type=Path, metavar="DIR",
+                   help="Analyse an existing snapshot from 'qscs cloud collect' (no cloud access needed)")
+    c.add_argument("--cloud-only", action="store_true", help="Skip the code scan; report cloud findings only")
+    c.add_argument("--sarif-include-cloud", action="store_true",
+                   help="Also put cloud findings in SARIF (resource URI as location). Off by default")
+    _cloud_args(c)
     return p
+
+
+def _cloud_args(g) -> None:
+    g.add_argument("--aws-profile", help="AWS CLI profile (default: the CLI's default credentials)")
+    g.add_argument("--aws-regions", default="all", help="Comma-separated regions, or 'all' enabled regions (default)")
+    g.add_argument("--gcp-scope", help="projects/ID, folders/NUM or organizations/NUM (default: gcloud's project)")
+    g.add_argument("--azure-subscription", help="Subscription ID (default: az's current subscription)")
+    g.add_argument("--azure-tenant", help="Tenant root management group, to query every subscription")
+    g.add_argument("--cloud-workers", type=int, default=8, help="Parallel read-only calls (default: 8)")
+
+
+def _cloud_opts(args, providers):
+    from .cloud import CloudOptions
+    return CloudOptions(providers=providers, aws_profile=args.aws_profile, aws_regions=args.aws_regions,
+                        gcp_scope=args.gcp_scope, azure_subscription=args.azure_subscription,
+                        azure_tenant=args.azure_tenant, workers=max(1, args.cloud_workers))
+
+
+def _log(msg: str) -> None:
+    print(msg, file=sys.stderr)
 
 
 def _formats(values) -> list[str]:
@@ -82,8 +113,18 @@ def cmd_scan(argv) -> int:
         fmts = _formats(args.format)
         out_dir = Path(args.output_dir).expanduser().resolve()
         file_fmts = [f for f in fmts if f != "text"]
+        snapshot = args.cloud_snapshot
+        if args.cloud:
+            from .cloud import collect, parse_providers
+            if snapshot:
+                raise ValueError("use either --cloud or --cloud-snapshot, not both")
+            snapshot = out_dir / "cloud-snapshot"
+            collect(_cloud_opts(args, parse_providers(args.cloud)), snapshot, log=_log)
+        if args.cloud_only and not snapshot:
+            raise ValueError("--cloud-only requires --cloud or --cloud-snapshot")
         opts = ScanOptions(excludes=args.exclude, exclude_paths=[out_dir], max_bytes=args.max_file_size,
-                           jobs=args.jobs, profile=args.profile, baseline=args.baseline)
+                           jobs=args.jobs, profile=args.profile, baseline=args.baseline, cloud_snapshot=snapshot,
+                           code=not args.cloud_only)
         if args.new_only and not args.baseline:
             raise ValueError("--new-only requires --baseline")
         result = scan(args.target, opts)
@@ -103,7 +144,8 @@ def cmd_scan(argv) -> int:
         if "html" in file_fmts:
             _write(out_dir / "report.html", html_out.render(result, snippets))
         if "sarif" in file_fmts:
-            _write(out_dir / "report.sarif", dumps(to_sarif(result, snippets)))
+            _write(out_dir / "report.sarif", dumps(to_sarif(result, snippets,
+                                                            include_cloud=args.sarif_include_cloud)))
         if "cbom" in file_fmts:
             ts = None
             if args.timestamp:
@@ -159,6 +201,29 @@ def cmd_bench(argv) -> int:
     return EXIT_THRESHOLD if t["precision"] < a.min_precision or t["recall"] < a.min_recall else EXIT_OK
 
 
+def cmd_cloud(argv) -> int:
+    from .cloud import collect, parse_providers
+    p = argparse.ArgumentParser(prog="qscs cloud", description="Read-only cloud inventory snapshot. Runs only "
+                                "list/describe/get commands of the aws, gcloud and az CLIs with your current "
+                                "credentials; use a read-only role (AWS SecurityAudit, GCP roles/cloudasset.viewer, "
+                                "Azure Reader + Key Vault Reader).")
+    sub = p.add_subparsers(dest="action", required=True)
+    c = sub.add_parser("collect", help="Collect a snapshot")
+    c.add_argument("--cloud", required=True, metavar="PROVIDERS", help="aws, gcp, azure or all (comma-separated)")
+    c.add_argument("--output-dir", "-o", type=Path, default=Path("cloud-snapshot"),
+                   help="Snapshot directory (default: cloud-snapshot)")
+    _cloud_args(c)
+    a = p.parse_args(argv)
+    try:
+        paths = collect(_cloud_opts(a, parse_providers(a.cloud)), a.output_dir.expanduser().resolve(), log=_log)
+    except (ValueError, OSError) as e:
+        print(f"qscs cloud: error: {e}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"Snapshot written: {', '.join(str(x) for x in paths)}")
+    print("Analyse with: qscs scan . --cloud-snapshot " + str(a.output_dir))
+    return EXIT_OK
+
+
 def cmd_rules(argv) -> int:
     from .rules import RULES
     for r in RULES.values():
@@ -168,7 +233,7 @@ def cmd_rules(argv) -> int:
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    cmds = {"diff": cmd_diff, "bench": cmd_bench, "rules": cmd_rules, "scan": cmd_scan}
+    cmds = {"cloud": cmd_cloud, "diff": cmd_diff, "bench": cmd_bench, "rules": cmd_rules, "scan": cmd_scan}
     if argv and argv[0] in cmds:
         return cmds[argv[0]](argv[1:])
     return cmd_scan(argv)

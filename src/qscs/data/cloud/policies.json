@@ -1,0 +1,60 @@
+{
+  "_comment": "Cloud TLS/PQ policy knowledge as of Dec 2026. pq_available=false means the service offers no hybrid ML-KEM option QSCS knows of: findings are reported as pq-not-available (track the vendor) instead of pq-not-enabled. Verify against vendor docs before enforcing; update this file, not the code, when vendors add policies.",
+  "aws": {
+    "elbv2": {
+      "pq_available": true,
+      "pq_marker": "-PQ-",
+      "recommended": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+      "legacy_regex": "2016-08|TLS-1-0|TLS-1-1|FS-2018-06|FS-1-1-2019-08|2015-0[35]|TLS13-1-0|TLS13-1-1"
+    },
+    "elb": {
+      "pq_available": false,
+      "note": "Classic Load Balancers have no TLS 1.3 or post-quantum policies; migrate to ALB/NLB."
+    },
+    "cloudfront": {
+      "pq_available": "vendor-managed",
+      "legacy": {"SSLv3": "SSLv3", "TLSv1": "TLS1.0", "TLSv1_2016": "TLS1.0", "TLSv1.1_2016": "TLS1.1"},
+      "note": "Viewer key exchange groups are managed by CloudFront; QSCS checks the minimum protocol only."
+    },
+    "apigateway": {
+      "pq_available": true,
+      "pq_marker": "PQ",
+      "legacy": {"TLS_1_0": "TLS1.0"},
+      "recommended": "a *_PQ_* SecurityPolicy (enhanced security policies)",
+      "confidence": "medium"
+    },
+    "iot": {
+      "pq_available": false,
+      "pq_marker": "PQ",
+      "legacy_regex": "_1_0_|_1_1_",
+      "tls12_max_regex": "^IoTSecurityPolicy_TLS12_",
+      "default_policy": "IoTSecurityPolicy_TLS13_1_2_2022_10",
+      "note": "AWS IoT Core security policies have no hybrid ML-KEM option in QSCS's data; device fleets need firmware TLS stacks that support it too."
+    },
+    "transfer": {
+      "pq_available": true,
+      "pq_marker": "PQ",
+      "recommended": "a TransferSecurityPolicy-*PQ-SSH* policy"
+    },
+    "rds": {
+      "ca": {
+        "rds-ca-rsa2048-g1": ["RSA", "2048"],
+        "rds-ca-rsa4096-g1": ["RSA", "4096"],
+        "rds-ca-ecc384-g1": ["ECDSA", "P-384"],
+        "rds-ca-2019": ["RSA", "2048"]
+      },
+      "expired": ["rds-ca-2019", "rds-ca-2015"]
+    }
+  },
+  "gcp": {
+    "ssl_policy": {
+      "pq_available": "vendor-managed",
+      "default_min_tls": "TLS_1_0",
+      "note": "Google front ends manage key exchange groups; QSCS checks the minimum TLS version and certificates."
+    }
+  },
+  "azure": {
+    "appgw_legacy_policies": {"AppGwSslPolicy20150501": "TLS1.0", "AppGwSslPolicy20170401": "TLS1.1"},
+    "pq_available": "vendor-managed"
+  }
+}

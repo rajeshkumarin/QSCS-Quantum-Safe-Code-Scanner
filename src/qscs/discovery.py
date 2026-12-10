@@ -15,7 +15,7 @@ DEFAULT_EXCLUDE_DIRS = {
     ".eggs",
 }
 TEXT_SUFFIXES = {
-    ".py", ".pyi", ".php", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".java", ".kt", ".kts",
+    ".py", ".pyi", ".php", ".js", ".gs", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte", ".java", ".kt", ".kts",
     ".scala", ".sc", ".groovy", ".gradle", ".go", ".rs", ".rb", ".rake", ".cs", ".fs", ".vb", ".c", ".h", ".cc",
     ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm", ".swift", ".dart", ".lua", ".pl", ".pm", ".r", ".ex",
     ".exs", ".erl", ".sol", ".proto", ".sh", ".bash", ".zsh", ".ksh", ".ps1", ".psm1", ".sql", ".yaml", ".yml",
@@ -48,6 +48,7 @@ def _is_candidate(name: str) -> bool:
     return (suffix in TEXT_SUFFIXES or low in TEXT_NAMES or low.startswith((".env", "dockerfile"))
             or low.endswith((".dockerfile", "_config")) or suffix in BINARY_CERT_SUFFIXES
             or (low.startswith("id_") and suffix in ("", ".key"))
+            or low.startswith("ssh_host_") or low.endswith(("_key", "-key"))
             or is_dependency_file(name))
 
 

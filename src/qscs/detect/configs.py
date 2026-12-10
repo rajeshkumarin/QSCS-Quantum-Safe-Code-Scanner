@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 
 from ..catalog import CLASSICAL_GROUPS, CURVE_ALIASES, PQ_GROUP_MARKERS
 from ..model import Finding
@@ -97,6 +98,10 @@ def detect_configs(code_text: str, lang: str, rel: str) -> list[Finding]:
                 out.append(_f("PQC017", i, pm.start(), pm.group(0), "tls12-max",
                               message="TLS protocol list does not enable TLS 1.3, which hybrid post-quantum key "
                                       "exchange requires"))
+        # ELB policies set outside aws_lb_listener (ALB ingress annotations, helm values, locals)
+        em = _ELB_LINE.search(line)
+        if em:
+            out.extend(_elb_policy(em.group("v"), i, em.group("k")))
         # GODEBUG
         for m in _GODEBUG.finditer(line):
             out.append(_f("PQC016", i, m.start(), m.group(0), "pq-downgrade",
@@ -123,11 +128,48 @@ def detect_configs(code_text: str, lang: str, rel: str) -> list[Finding]:
                                   "), disabling the default X25519MLKEM768", groups=", ".join(groups)))
     if lang == "hcl":
         out.extend(_terraform(code_text))
+    if lang == "rust":
+        for m in _RUSTLS_RING.finditer(code_text):
+            out.append(_f("PQC016", code_text.count("\n", 0, m.start()) + 1, 0, m.group(0), "pq-not-enabled",
+                          message="rustls ring crypto provider has no ML-KEM, so TLS stays classical-only; "
+                                  "use the aws-lc-rs provider (X25519MLKEM768 by default)"))
+    if rel.lower().endswith("cargo.toml"):
+        out.extend(_cargo_rustls(code_text))
+    return out
+
+
+_ELB_LINE = re.compile(r"(?i)(?P<k>[\w./-]*ssl[-_]?policy|SslPolicy)['\"]?\s*[:=]\s*['\"]?(?P<v>ELBSecurityPolicy[\w-]*)")
+_RUSTLS_RING = re.compile(r"\b(?:rustls::)?crypto::ring::(?:default_provider|DEFAULT_CIPHER_SUITES)\b")
+_AWS_FEATURES = {"aws_lc_rs", "aws-lc-rs", "prefer-post-quantum", "fips"}
+
+
+def _cargo_rustls(text: str) -> list[Finding]:
+    """rustls (or a wrapper crate) built with only the ring backend cannot negotiate X25519MLKEM768."""
+    try:
+        data = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, ValueError):
+        return []
+    tables = []
+    for key in ("dependencies", "dev-dependencies", "build-dependencies"):
+        tables.append(data.get(key) or {})
+    tables.append((data.get("workspace") or {}).get("dependencies") or {})
+    out = []
+    for deps in tables:
+        for name, spec in deps.items():
+            if "rustls" not in name or not isinstance(spec, dict):
+                continue
+            feats = {str(x) for x in spec.get("features") or []}
+            if "ring" in feats and not feats & _AWS_FEATURES:
+                m = re.search(rf'(?m)^[ \t]*{re.escape(name)}[ \t]*=', text)
+                ln = text.count("\n", 0, m.start()) + 1 if m else 1
+                out.append(_f("PQC016", ln, 0, f'{name} features = ["ring"]', "pq-not-enabled", confidence="medium",
+                              message=f"{name} is built with the ring backend, which has no ML-KEM; TLS key "
+                                      "exchange stays classical. Use the aws-lc-rs backend", crate=name))
     return out
 
 
 # ------------------------------------------------------------------ terraform
-_RES = re.compile(r'(?m)^[ \t]*resource\s+"(?P<type>[\w-]+)"\s+"(?P<name>[\w-]+)"\s*\{')
+_RES = re.compile(r'(?m)^[ \t]*(?:resource|ephemeral|data)\s+"(?P<type>[\w-]+)"\s+"(?P<name>[\w-]+)"\s*\{')
 _ATTR = re.compile(r'(?m)^[ \t]*(?P<k>[\w]+)[ \t]*=[ \t]*"?(?P<v>[^"\n]*)"?')
 _LEGACY_ELB = re.compile(r"2016-08|TLS-1-0|TLS-1-1|TLS13-1-0|TLS13-1-1|FS-2018-06|FS-1-1|2015-0[35]")
 
@@ -155,6 +197,26 @@ def _block(text: str, start: int) -> tuple[str, int]:
     return text[start:], n
 
 
+def _elb_policy(name: str, ln: int, res: str) -> list[Finding]:
+    out = []
+    if not name.startswith("ELBSecurityPolicy"):
+        return out
+    if "-PQ-" not in name:
+        out.append(_f("PQC016", ln, 0, name, "pq-not-enabled", resource=res, ssl_policy=name,
+                      message=f"{res}: ssl_policy {name} has no hybrid ML-KEM key exchange; use a "
+                              "*-PQ-* policy such as ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"))
+    if _LEGACY_ELB.search(name):
+        f = _f("PQC008", ln, 0, name, None, resource=res, ssl_policy=name,
+               message=f"{res}: ssl_policy {name} allows TLS 1.0/1.1")
+        f.algorithm = "TLS1.0"
+        out.append(f)
+    return out
+
+
+_KMS_SPEC = re.compile(r"^(RSA)_(\d+)$|^ECC_NIST_P(\d+)$|^ECC_SECG_P256K1$|^ML_DSA_(\d+)$|^SM2$")
+_CF_LEGACY = {"SSLv3": "SSLv3", "TLSv1": "TLS1.0", "TLSv1_2016": "TLS1.0", "TLSv1.1_2016": "TLS1.1"}
+
+
 def _terraform(text: str) -> list[Finding]:
     out = []
     for m in _RES.finditer(text):
@@ -180,14 +242,54 @@ def _terraform(text: str) -> list[Finding]:
                 out.append(f)
                 continue
             name, ln = pol
-            if "-PQ-" not in name:
-                out.append(_f("PQC016", ln, 0, name, "pq-not-enabled", resource=res, ssl_policy=name,
-                              message=f"{res}: ssl_policy {name} has no hybrid ML-KEM key exchange; use a "
-                                      "*-PQ-* policy such as ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"))
-            if _LEGACY_ELB.search(name):
-                f = _f("PQC008", ln, 0, name, None, resource=res, ssl_policy=name,
-                       message=f"{res}: ssl_policy {name} allows TLS 1.0/1.1")
-                f.algorithm = "TLS1.0"
+            out.extend(_elb_policy(name, ln, res))
+        elif rtype == "aws_acm_certificate" and "certificate_body" not in attrs and "private_key" not in attrs \
+                and "certificate_authority_arn" not in attrs:
+            spec, ln = attrs.get("key_algorithm", ("RSA_2048", base_line))
+            m2 = re.match(r"(RSA|EC)_(?:prime|secp)?(\d+)", spec)
+            if m2:
+                rule, alg = ("PQC001", "RSA") if m2.group(1) == "RSA" else ("PQC002", "ECDSA")
+                f = _f(rule, ln, 0, f"key_algorithm = {spec}", None, resource=res,
+                       message=f"{res}: ACM certificate key {spec}" + (" (default)" if "key_algorithm" not in attrs
+                                                                        else ""))
+                f.algorithm = alg
+                f.param = m2.group(2) if alg == "RSA" else f"P-{m2.group(2)}"
+                out.append(f)
+        elif rtype == "aws_kms_key":
+            spec, ln = attrs.get("customer_master_key_spec") or attrs.get("key_spec") or ("SYMMETRIC_DEFAULT", base_line)
+            m2 = _KMS_SPEC.match(spec)
+            f = None
+            if m2 and m2.group(1):
+                f = _f("PQC001", ln, 0, f"key_spec = {spec}", None, resource=res)
+                f.algorithm, f.param = "RSA", m2.group(2)
+            elif m2 and m2.group(3):
+                f = _f("PQC002", ln, 0, f"key_spec = {spec}", None, resource=res)
+                f.algorithm, f.param = "ECDSA", f"P-{m2.group(3)}"
+            elif spec == "ECC_SECG_P256K1":
+                f = _f("PQC002", ln, 0, f"key_spec = {spec}", None, resource=res)
+                f.algorithm, f.param = "ECDSA", "secp256k1"
+            elif m2 and m2.group(4):
+                f = _f("PQC010", ln, 0, f"key_spec = {spec}", None, resource=res)
+                f.algorithm, f.param = "ML-DSA", m2.group(4)
+            elif spec == "SYMMETRIC_DEFAULT":
+                f = _f("PQC011", ln, 0, f"key_spec = {spec}", None, resource=res,
+                       message=f"{res}: KMS symmetric key (AES-256-GCM)")
+                f.algorithm, f.param = "AES", "256"
+            if f is not None:
+                out.append(f)
+        elif rtype == "aws_cloudfront_distribution":
+            ver, ln = attrs.get("minimum_protocol_version", ("", base_line))
+            if ver in _CF_LEGACY:
+                f = _f("PQC008", ln, 0, f"minimum_protocol_version = {ver}", None, resource=res,
+                       message=f"{res}: CloudFront minimum_protocol_version {ver} allows legacy TLS")
+                f.algorithm = _CF_LEGACY[ver]
+                out.append(f)
+        elif rtype in ("google_compute_ssl_policy", "google_compute_region_ssl_policy"):
+            ver, ln = attrs.get("min_tls_version", ("TLS_1_0 (default)", base_line))
+            if ver.startswith(("TLS_1_0", "TLS_1_1")):
+                f = _f("PQC008", ln, 0, f"min_tls_version = {ver}", None, resource=res,
+                       message=f"{res}: minimum TLS version {ver} allows TLS 1.0/1.1")
+                f.algorithm = "TLS1.0" if ver.startswith("TLS_1_0") else "TLS1.1"
                 out.append(f)
         elif rtype == "tls_private_key":
             alg, ln = attrs.get("algorithm", ("", base_line))

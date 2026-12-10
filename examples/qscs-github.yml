@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: YOUR-ORG/qscs@v1.0.0      # pin to a tag or commit you have reviewed
+      - uses: YOUR-ORG/qscs@v2.0.0      # pin to a tag or commit you have reviewed
         with:
           profile: nist                  # or cnsa2
           fail-on: never                 # later: high, with baseline: qscs-baseline.json

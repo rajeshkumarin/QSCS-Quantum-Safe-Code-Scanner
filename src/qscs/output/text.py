@@ -28,7 +28,7 @@ def render(result, min_severity: str = "low", color: bool = False, new_only: boo
                 sev = _COLORS[f.severity] + sev + _RESET
             out.append("")
             out.append(f"[{sev}] {f.rule_id} {f.message}")
-            out.append(f"  {f.file}:{f.line}  confidence={f.confidence}  via={f.channel}"
+            out.append(f"  {f.location}  confidence={f.confidence}  via={f.channel}"
                        + (f"  [{', '.join(sorted(set(f.tags)))}]" if f.tags else "")
                        + (f"  baseline={f.baseline_state}" if f.baseline_state else ""))
             if f.snippet:
@@ -39,6 +39,16 @@ def render(result, min_severity: str = "low", color: bool = False, new_only: boo
         if hidden:
             out.append("")
             out.append(f"({hidden} lower-severity findings hidden; use --min-severity info or a report format)")
+    cloud = getattr(result, "cloud", None)
+    if cloud:
+        out.append("")
+        for pr in cloud["providers"]:
+            out.append(f"Cloud {pr['provider']}: {pr['calls']} read-only calls, {pr['findings']} findings, "
+                       f"{pr['not_checked']} not checked (collected {pr['collected_at']})")
+        for g in cloud["not_checked"][:15]:
+            out.append(f"  not checked: {g['provider']} {g['check']} [{g['scope']}] {g['reason']}")
+        if len(cloud["not_checked"]) > 15:
+            out.append(f"  ... {len(cloud['not_checked']) - 15} more in the JSON/HTML report")
     if not act:
         out.append("No configured indicators found. This does not prove post-quantum readiness.")
     for w in result.warnings[:20]:

@@ -16,6 +16,9 @@ inputs:
   baseline:
     description: "Optional baseline file; with it only new findings gate the build"
     default: ""
+  cloud-snapshot:
+    description: "Optional directory from 'qscs cloud collect' to analyse with the code (no cloud credentials needed)"
+    default: ""
   output-dir:
     description: "Report directory (kept outside the scanned tree by default)"
     default: "${{ runner.temp }}/qscs-report"
@@ -37,6 +40,7 @@ runs:
         set +e
         args=("${{ inputs.path }}" -f text,json,html,sarif,cbom -o "${{ inputs.output-dir }}" --profile "${{ inputs.profile }}" --fail-on "${{ inputs.fail-on }}" --no-color)
         if [ -n "${{ inputs.baseline }}" ]; then args+=(--baseline "${{ inputs.baseline }}" --new-only); fi
+        if [ -n "${{ inputs.cloud-snapshot }}" ]; then args+=(--cloud-snapshot "${{ inputs.cloud-snapshot }}"); fi
         qscs "${args[@]}"
         echo "QSCS_EXIT=$?" >> "$GITHUB_ENV"
     - name: Upload SARIF

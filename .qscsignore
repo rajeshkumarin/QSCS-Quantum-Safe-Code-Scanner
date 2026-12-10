@@ -3,6 +3,7 @@ src/qscs/catalog.py
 src/qscs/rules.py
 src/qscs/data/
 src/qscs/detect/
+src/qscs/cloud/
 src/qscs/output/
 tests/
 research_notes/

@@ -18,7 +18,7 @@ CONF_RANK = {c: i for i, c in enumerate(CONFIDENCES)}
 
 # Detection channels, best first. Used to pick a winner when two channels
 # report the same rule on the same line.
-CHANNELS = ["certificate", "config", "ast", "dependency", "secret", "pattern", "code", "string", "comment", "doc"]
+CHANNELS = ["cloud", "certificate", "config", "ast", "dependency", "secret", "pattern", "code", "string", "comment", "doc"]
 CHANNEL_RANK = {c: i for i, c in enumerate(CHANNELS)}
 
 CLASS_TEXT = {
@@ -27,6 +27,7 @@ CLASS_TEXT = {
     "legacy-protocol": "obsolete protocol version",
     "pq-downgrade": "post-quantum key exchange disabled by explicit classical-only configuration",
     "pq-not-enabled": "post-quantum key exchange not enabled",
+    "pq-not-available": "post-quantum key exchange not offered by the service (track vendor support)",
     "qv-key-establishment": "quantum-vulnerable key establishment (harvest-now-decrypt-later exposure)",
     "qv-signature": "quantum-vulnerable signature",
     "qv-unspecified": "quantum-vulnerable public-key cryptography",
@@ -70,6 +71,10 @@ class Finding:
     fingerprint: str = ""
     suppressed: str | None = None
     baseline_state: str | None = None
+
+    @property
+    def location(self) -> str:
+        return self.file if self.line <= 0 else f"{self.file}:{self.line}"
 
     def sort_key(self):
         return (self.file, self.line, self.column, self.rule_id, self.algorithm or "", self.param or "", self.match)
@@ -194,6 +199,9 @@ def classify(f: Finding, profile: Profile) -> Finding:
         f.tags.append(f.channel)
     if f.extras.get("non_security_use"):
         sev = "info"
+    if f.extras.get("repeat_of") and SEV_RANK[sev] < SEV_RANK["low"]:
+        sev = "info"
+        f.extras.setdefault("note", f"further reference; this asset is reported at line {f.extras['repeat_of']}")
     if "test" in f.tags and SEV_RANK[sev] < SEV_RANK["info"]:
         sev = SEVERITIES[min(SEV_RANK[sev] + 1, SEV_RANK["low"])] if sev != "low" else "info"
     f.severity = sev

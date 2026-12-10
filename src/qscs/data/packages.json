@@ -97,6 +97,13 @@
     "openssl": {"kind": "inventory"},
     "net-ssh": {"kind": "inventory"}
   },
+  "swift": {
+    "swift-crypto": {"kind": "inventory", "note": "Apple swift-crypto; check the pinned version for MLKEM/MLDSA support."},
+    "swift-certificates": {"kind": "inventory"},
+    "swift-nio-ssl": {"kind": "inventory", "note": "Vendors BoringSSL; hybrid key exchange depends on its version and configured groups."},
+    "swift-asn1": {"kind": "inventory"},
+    "jwt-kit": {"kind": "inventory"}
+  },
   "runtimes": {
     "go": {"pqc_since": "1.24", "note": "crypto/mlkem and default X25519MLKEM768 in crypto/tls from Go 1.24."},
     "dotnet": {"pqc_since": "10.0", "note": "MLKem/MLDsa/SlhDsa from .NET 10 (Linux needs OpenSSL 3.5+)."},

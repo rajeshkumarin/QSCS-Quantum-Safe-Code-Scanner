@@ -1,7 +1,7 @@
 # QSCS – Quantum-Safe Code Scanner
 
-Version 1.0.0. A read-only, dependency-free scanner that inventories cryptography across source code, configuration,
-certificates, keys and dependency manifests, classifies every finding for post-quantum (PQC) migration, and writes
+Version 2.0.0. A read-only, dependency-free scanner that inventories cryptography across source code, configuration,
+certificates, keys, dependency manifests and (new in 2.0) live AWS, GCP and Azure resources, classifies every finding for post-quantum (PQC) migration, and writes
 terminal, JSON, HTML, SARIF 2.1.0 and CycloneDX 1.7/1.6 CBOM reports.
 
 It is built for the 2026 migration drivers: NIST IR 8547 (RSA/ECC/DH/EdDSA deprecated after 2030, disallowed after
@@ -113,6 +113,43 @@ not the line number. Moving code around therefore does not turn old findings int
 
 **`.qscsignore`** at the scan root takes one glob per line, for example `third_party/` or `*.generated.go`.
 
+## Cloud inventory (read-only)
+
+Infrastructure created in a console, by CLI or by another team's Terraform is invisible to a code scan. QSCS 2.0 reads
+it with the official `aws`, `gcloud` and `az` CLIs and your existing login, and adds the results to the same report.
+
+```bash
+# Collect a snapshot, then analyse it (the analysis needs no cloud access, so CI can run it)
+qscs cloud collect --cloud aws,gcp -o cloud-snapshot/ --aws-profile prod --gcp-scope organizations/123456
+qscs scan . --cloud-snapshot cloud-snapshot/ -f all
+
+# Or both in one run; the snapshot is kept in OUTPUT_DIR/cloud-snapshot/
+qscs scan . --cloud aws --aws-regions ap-northeast-1,us-east-1 -f all
+qscs scan --cloud-only --cloud azure --azure-subscription SUB_ID -f html
+```
+
+**Read-only by construction.**
+- **Fixed command list:** QSCS runs only the `list`/`describe`/`get`/`show`/`query` commands listed in `src/qscs/cloud/runner.py`. They are passed to the CLI as argument lists with no shell, and anything else is refused before it runs.
+- **No secrets fetched:** it never reads secret values or exports certificates or private keys.
+- **Read-only role:** run it under one anyway:
+  - AWS: `SecurityAudit`, or `ReadOnlyAccess`
+  - GCP: `roles/cloudasset.viewer` on the project, folder or org
+  - Azure: `Reader`, plus `Key Vault Reader` for key and certificate metadata
+- **Gaps are reported:** a check that fails is listed under **Not checked** in every report (missing permission, service not enabled, region opted out, CLI missing). A gap is never a pass.
+
+| Provider | Checks |
+|---|---|
+| AWS | ALB/NLB listener SSL policies (TLS 1.0/1.1, TLS 1.3, `-PQ-` hybrid ML-KEM); Classic ELB; CloudFront minimum protocol; API Gateway (REST/HTTP) domain security policies; ACM certificate key types; Private CA key and signing algorithms; KMS key specs (RSA/ECC/ML-DSA/symmetric); IoT Core domain configurations and registered CA certificates; Transfer Family (SFTP) security policies and host keys; RDS/Aurora server CA |
+| GCP | One Cloud Asset Inventory call: SSL policies, HTTPS/SSL proxies without a policy (Google default allows TLS 1.0), SSL and Certificate Manager certificates (parsed), Cloud KMS key algorithms (incl. ML-DSA, ML-KEM, X-Wing), Cloud SQL server CA |
+| Azure | One Resource Graph query: Application Gateway SSL policy, Storage/SQL/Redis/App Service/Front Door minimum TLS, API Management TLS 1.0/1.1; Key Vault key types and sizes, certificate key policies |
+
+- **Findings use existing rules:** cloud findings use the same rule IDs, profiles, baselines and `--fail-on` as code findings. Each finding's location is a resource URI such as `aws://ACCOUNT/REGION/elbv2/LB/listener-443`.
+- **HTML report:** has a code/cloud filter.
+- **SARIF:** omits cloud findings, because code scanning needs a file. Add `--sarif-include-cloud` to include them.
+- **Services without a post-quantum option:** where a service has no post-quantum option that QSCS knows of (for example AWS IoT Core), the finding is `pq-not-available` (low). It is not raised as a misconfiguration.
+- **Policy data:** what each vendor offers lives in `src/qscs/data/cloud/policies.json`. Update that file when vendors add policies.
+- **Snapshots are sensitive:** they hold account IDs, ARNs, resource names and public certificates. Store them like the reports, and do not commit them.
+
 ## Outputs
 
 - `report.json` (`qscs-report/1` schema): every finding with class, severity, confidence, deadline, snippet and fingerprint, plus a summary.
@@ -156,11 +193,12 @@ As a scale check, the Python 3.15 standard library (about 2,400 files) scans in 
 ## Limitations
 
 - QSCS is static evidence, not proof:
-  - It cannot see runtime TLS negotiation, cloud-managed defaults, or algorithms chosen in code it cannot resolve: values built across functions or files, or outside Python, values beyond simple constants.
+  - It cannot see runtime TLS negotiation, vendor-managed key exchange (CloudFront, Google front ends, Azure Front Door), or algorithms chosen in code it cannot resolve: values built across functions or files, or outside Python, values beyond simple constants.
   - "Reachability" here means detected call sites, not proof that production traffic uses them.
 - Dependency floors and policy names reflect vendor documentation as of December 2026; verify them before you enforce them.
   - Some of these floors are disputed. pyca/cryptography PQC support on OpenSSL wheels is reported as 48 by some sources and 49 by others.
   - The final NIST IR 8547 tables for SHA-1, SHA-224 and AES-128 have not been verified.
+- Cloud collection covers the services in the table above, not every service that terminates TLS (for example OpenSearch, MSK, EKS/GKE ingress controllers outside these load balancers). Device certificates in AWS IoT are not enumerated, only registered CAs.
 - A clean report does not prove PQ readiness. It also does not replace SCA tools such as OSV-Scanner, or scans of live endpoints.
 
 ## Rules

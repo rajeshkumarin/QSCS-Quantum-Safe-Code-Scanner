@@ -18,7 +18,7 @@ from ..model import Finding
 
 LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock",
              "pipfile.lock", "cargo.lock", "composer.lock", "gemfile.lock", "go.sum", "packages.lock.json",
-             "gradle.lockfile", "bun.lock"}
+             "gradle.lockfile", "bun.lock", "package.resolved"}
 MANIFESTS = {"package.json", "requirements.txt", "pyproject.toml", "pipfile", "setup.cfg", "go.mod", "cargo.toml",
              "composer.json", "gemfile", "pom.xml", "build.gradle", "build.gradle.kts", "packages.config",
              "directory.packages.props", "directory.build.props", "global.json"}
@@ -44,6 +44,18 @@ def _ver(v: str | None) -> tuple:
         return ()
     m = re.search(r"\d+(?:\.\d+)*", v)
     return tuple(int(x) for x in m.group(0).split(".")) if m else ()
+
+
+def caret_allows(req: str | None, floor: str) -> bool:
+    """True if a caret-style requirement (Cargo bare/^, npm ^) can resolve to floor or later."""
+    if not req or not re.match(r"^\s*\^?\s*\d", req):
+        return False
+    a, b = _ver(req), _ver(floor)
+    if not a or not b:
+        return False
+    i = next((k for k, x in enumerate(a) if x != 0), len(a) - 1)  # first non-zero component is the breaking one
+    upper = a[:i] + (a[i] + 1,)
+    return b[:len(upper)] < upper and not version_below(floor, req)
 
 
 def version_below(v: str | None, floor: str) -> bool | None:
@@ -130,8 +142,15 @@ def _pyproject(text):
 
 def _toml_packages(text, eco):
     data = tomllib.loads(text)
-    return [(eco, p.get("name"), p.get("version"), _line_of(text, f'name = "{p.get("name")}"'))
-            for p in data.get("package") or [] if p.get("name")]
+    out = []
+    for p in data.get("package") or []:
+        n, v = p.get("name"), p.get("version")
+        if not n:
+            continue
+        m = re.search(rf'(?m)^name = "{re.escape(n)}"\r?\nversion = "{re.escape(str(v))}"', text)
+        line = text.count("\n", 0, m.start()) + 1 if m else _line_of(text, f'name = "{n}"')
+        out.append((eco, n, v, line))
+    return out
 
 
 def _pipfile_lock(text):
@@ -180,10 +199,13 @@ def _gosum(text):
 def _cargo_toml(text):
     data = tomllib.loads(text)
     out = []
-    for sect in ("dependencies", "dev-dependencies", "build-dependencies"):
-        for n, v in (data.get(sect) or {}).items():
+    tables = [data.get(s) or {} for s in ("dependencies", "dev-dependencies", "build-dependencies")]
+    tables.append((data.get("workspace") or {}).get("dependencies") or {})
+    for deps in tables:
+        for n, v in deps.items():
             ver = v if isinstance(v, str) else (v.get("version") if isinstance(v, dict) else None)
-            out.append(("cargo", n, ver, _line_of(text, n)))
+            m = re.search(rf'(?m)^[ \t]*(?:{re.escape(n)}[ \t]*=|\[[\w.-]*dependencies\.{re.escape(n)}\])', text)
+            out.append(("cargo", n, ver, text.count("\n", 0, m.start()) + 1 if m else 1))
     return out
 
 
@@ -297,6 +319,17 @@ def _nuget_lock(text):
     return out
 
 
+def _swiftpm(text):
+    data = json.loads(text)
+    pins = data.get("pins") or (data.get("object") or {}).get("pins") or []
+    out = []
+    for p in pins:
+        n = p.get("identity") or p.get("package") or ""
+        if n:
+            out.append(("swift", n, (p.get("state") or {}).get("version"), _line_of(text, f'"{n}"')))
+    return out
+
+
 def parse_dependencies(rel: str, text: str) -> list[tuple]:
     name = PurePosixPath(rel).name
     low = name.lower()
@@ -342,6 +375,8 @@ def parse_dependencies(rel: str, text: str) -> list[tuple]:
             return _msbuild(text)
         if low == "packages.config":
             return _packages_config(text)
+        if low == "package.resolved":
+            return _swiftpm(text)
         if low == "packages.lock.json":
             return _nuget_lock(text)
     except (ValueError, KeyError, TypeError, AttributeError, ET.ParseError, tomllib.TOMLDecodeError):
@@ -389,10 +424,18 @@ def detect_dependencies(rel: str, text: str) -> list[Finding]:
         out.append(_dep("DEP001", line, label, "dependency", f"Cryptographic library {label} ({eco})", **ex))
         if info["kind"] == "floor":
             below = version_below(ver, info["pqc_since"])
+            caret = not is_lockfile(rel) and (eco == "cargo" and not (ver or "").lstrip().startswith(("=", "<", "~"))
+                                              or eco == "npm" and (ver or "").lstrip().startswith("^"))
+            loose = bool(below and caret and caret_allows(ver, info["pqc_since"]))
             if below:
-                out.append(_dep("DEP002", line, label, "dependency-below-floor",
-                                f"{label} is below {info['pqc_since']}, the first version with post-quantum support",
-                                pqc_since=info["pqc_since"], **ex))
+                msg = (f"{label} is below {info['pqc_since']}, the first version with post-quantum support"
+                       if not loose else
+                       f"requirement {label} allows versions below {info['pqc_since']} but also "
+                       f"{info['pqc_since']}+; the lockfile decides the resolved version")
+                f = _dep("DEP002", line, label, "dependency-below-floor", msg, pqc_since=info["pqc_since"], **ex)
+                if loose:
+                    f.confidence = "low"
+                out.append(f)
         elif info["kind"] == "classical":
             out.append(_dep("DEP004", line, label, "dependency-no-pqc",
                             f"{label} implements only classical public-key cryptography", **ex))

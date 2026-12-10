@@ -10,8 +10,11 @@ _PRECISION = {"high": "high", "medium": "medium", "low": "low"}
 MAX_RESULTS = 25000
 
 
-def to_sarif(result, snippets: bool = True, include_info: bool = True) -> dict:
-    findings = [f for f in result.findings if include_info or f.severity != "info"]
+def to_sarif(result, snippets: bool = True, include_info: bool = True, include_cloud: bool = False) -> dict:
+    """Cloud findings have no source file, so they are left out unless include_cloud is set
+    (then they appear with their resource URI as the artifact location)."""
+    findings = [f for f in result.findings if (include_info or f.severity != "info")
+                and (include_cloud or f.channel != "cloud")]
     findings.sort(key=lambda f: (SEV_RANK[f.severity], f.sort_key()))
     truncated = len(findings) > MAX_RESULTS
     findings = findings[:MAX_RESULTS]

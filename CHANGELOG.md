@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.0.0 (2026-12-10)
+
+### Added: read-only cloud inventory
+- `qscs cloud collect --cloud aws,gcp,azure` writes a `qscs-cloud-snapshot/1` snapshot using only allowlisted
+  list/describe/get commands of the aws, gcloud and az CLIs (no shell, no secrets, no exports).
+- `qscs scan --cloud ...` collects and analyses in one run; `--cloud-snapshot DIR` analyses offline; `--cloud-only`
+  skips the code scan; `--sarif-include-cloud` adds cloud results to SARIF.
+- AWS: ALB/NLB, Classic ELB, CloudFront, API Gateway, ACM, Private CA, KMS, IoT Core (domain configs, CAs), Transfer
+  Family, RDS CA. GCP: Cloud Asset Inventory (SSL policies, proxies, certificates, Cloud KMS, Cloud SQL CA). Azure:
+  Resource Graph (App Gateway, Storage, SQL, Redis, App Service, Front Door, API Management) and Key Vault.
+- Failed checks are reported as "Not checked" in text, JSON and HTML; the HTML report has a code/cloud filter.
+- New class `pq-not-available` for services with no post-quantum option (low under nist, medium under cnsa2).
+- Vendor policy knowledge in `data/cloud/policies.json`.
+
+### Changed
+- Report JSON gains a `cloud` section; findings without a source line (cloud) have `line: 0` and no CBOM line.
+
+### Code-scan tuning (from a first scan of a real multi-repo Rust/Terraform/Swift/Kotlin codebase)
+- Added PQC016 for rustls built with only the `ring` backend (Cargo.toml features, `crypto::ring::default_provider()`).
+- Added ELB policies set in ALB ingress annotations, Helm values and locals (`alb.ingress.kubernetes.io/ssl-policy`).
+- Added Terraform `aws_acm_certificate` key type (RSA-2048 default), `aws_kms_key` key spec,
+  `aws_cloudfront_distribution` minimum protocol, `google_compute_ssl_policy` minimum TLS (TLS 1.0 when unset), and
+  `ephemeral`/`data` blocks.
+- Added SwiftPM `Package.resolved`, Google Apps Script (`.gs`), SSH host key files (`ssh_host_*_key`, `*_key`),
+  Cargo `[workspace.dependencies]` and `[dependencies.NAME]` tables.
+- Cargo/npm caret requirements that also allow the post-quantum floor (`rustls = "0.23"`) are DEP002 at low
+  confidence: the lockfile decides.
+- Repeated bare references to one algorithm in a file, and lines next to a stronger config/certificate finding, are
+  reported once; the rest are info. Manifest lines report the dependency finding only.
+- Digests used to build names, labels or versions are info. `test-certs/`, `load-test/`, `test_ca/`, Rust `test.rs`
+  and `tests.rs` count as test code.
+- Fixed: algorithm names inside random tokens (site-verification strings, base64), e.g. "Rc4"; two versions of one
+  crate in Cargo.lock reported on the same line; Cargo dependency lines pointing at the wrong line.
+
 ## 1.0.0 (2026-12-10)
 
 Rewrite of the 0.1.0 prototype.

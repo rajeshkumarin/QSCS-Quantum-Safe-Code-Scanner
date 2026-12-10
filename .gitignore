@@ -7,3 +7,4 @@ dist/
 qscs-report/
 .pytest_cache/
 .DS_Store
+cloud-snapshot/

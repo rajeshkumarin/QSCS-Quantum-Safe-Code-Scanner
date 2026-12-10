@@ -99,6 +99,26 @@ def _weak_position(line: str, s: int, e: int) -> bool:
     return False
 
 
+_TOKCH = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_-")
+
+
+def _in_random_token(line: str, s: int, e: int) -> bool:
+    """True when [s, e) sits inside a long, high-entropy run (tokens, base64), not an identifier."""
+    a, b = s, e
+    while a > 0 and line[a - 1] in _TOKCH:
+        a -= 1
+    while b < len(line) and line[b] in _TOKCH:
+        b += 1
+    tok = line[a:b]
+    if len(tok) < 20 or e - s > len(tok) // 2:
+        return False
+    if not (any(c.isupper() for c in tok) and any(c.islower() for c in tok) and any(c.isdigit() for c in tok)):
+        return False
+    cls = [0 if c.isdigit() else 1 if c.isupper() else 2 if c.islower() else 3 for c in tok]
+    changes = sum(1 for x, y in zip(cls, cls[1:]) if x != y)
+    return changes >= 0.4 * len(tok)
+
+
 def find_aliases(line: str, allow_weak: bool):
     """Yield (start, end, alias) for catalog aliases in line."""
     pos = 0
@@ -127,6 +147,9 @@ def find_aliases(line: str, allow_weak: bool):
             break
         if cand is None:
             pos = s + 1
+            continue
+        if _in_random_token(line, s, e):
+            pos = e  # e.g. "RC4" inside a site-verification token or base64 blob
             continue
         if txt == "rsa" and s > 0 and line[s - 1] in "'\"" and line[e:e + 1] in ("'", '"'):
             pos = e  # bare 'rsa' literal (e.g. format flags) is ambiguous outside crypto calls

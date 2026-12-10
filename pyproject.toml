@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qscs"
-version = "1.0.0"
+version = "2.0.0"
 description = "Read-only cross-language cryptographic inventory and post-quantum readiness scanner (SARIF + CycloneDX CBOM)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,7 +28,7 @@ qscs = "qscs.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-qscs = ["data/*.json", "data/profiles/*.json"]
+qscs = ["data/*.json", "data/profiles/*.json", "data/cloud/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

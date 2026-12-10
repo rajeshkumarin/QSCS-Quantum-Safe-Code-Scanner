@@ -1,0 +1,10 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+spec:
+  privateKey:
+    algorithm: ECDSA  # QSCS-EXPECT[PQC002]
+    size: 256
+server:
+  ssl:
+    enabled-protocols: TLSv1.2  # QSCS-EXPECT[PQC017]
+    ciphers: TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384  # QSCS-EXPECT[PQC002,PQC001]

@@ -1,0 +1,8 @@
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+rustls = "0.23.10"  # QSCS-EXPECT[DEP001,DEP002]
+ring = "0.17"  # QSCS-EXPECT[DEP001,DEP004]
+serde = "1"

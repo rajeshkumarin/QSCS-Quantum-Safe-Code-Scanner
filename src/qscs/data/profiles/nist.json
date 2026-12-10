@@ -1,0 +1,40 @@
+{
+  "id": "nist",
+  "name": "NIST / US federal (IR 8547 final, EO 14412, OMB M-26-15)",
+  "classes": {
+    "secret": "critical",
+    "broken": "high",
+    "legacy-protocol": "high",
+    "pq-downgrade": "high",
+    "qv-key-establishment": "high",
+    "qv-signature": "medium",
+    "qv-unspecified": "medium",
+    "pq-not-enabled": "medium",
+    "tls12-max": "medium",
+    "legacy-hash": "medium",
+    "pqc-draft": "medium",
+    "dependency-below-floor": "medium",
+    "runtime-below-floor": "medium",
+    "dependency-no-pqc": "low",
+    "pqc-prestandard": "low",
+    "pqc": "info",
+    "hybrid": "info",
+    "symmetric": "info",
+    "dependency": "info",
+    "legacy-hash-mention": "low"
+  },
+  "overrides": [],
+  "deadlines": {
+    "qv-key-establishment": "Deprecated after 2030, disallowed after 2035 (NIST IR 8547). Federal high-value systems: PQC key establishment by 2030-12-31 (EO 14412).",
+    "qv-signature": "Deprecated after 2030, disallowed after 2035 (NIST IR 8547). Federal high-value systems: PQC signatures by 2031-12-31 (EO 14412).",
+    "qv-unspecified": "Deprecated after 2030, disallowed after 2035 (NIST IR 8547).",
+    "pq-downgrade": "Federal high-value systems: PQC key establishment by 2030-12-31 (EO 14412).",
+    "pq-not-enabled": "Federal high-value systems: PQC key establishment by 2030-12-31 (EO 14412).",
+    "tls12-max": "TLS 1.3 required by 2030-01-02 (OMB M-26-15).",
+    "legacy-protocol": "Already disallowed.",
+    "broken": "Already disallowed.",
+    "legacy-hash": "Disallowed for signatures; SHA-1 retirement by 2030 (NIST).",
+    "pqc-draft": "Replace with the final FIPS 203/204/205 algorithms.",
+    "legacy-hash-mention": "Disallowed for signatures; SHA-1 retirement by 2030 (NIST)."
+  }
+}

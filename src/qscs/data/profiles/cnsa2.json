@@ -1,0 +1,84 @@
+{
+  "id": "cnsa2",
+  "name": "NSA CNSA 2.0 (national security systems)",
+  "classes": {
+    "secret": "critical",
+    "broken": "high",
+    "legacy-protocol": "high",
+    "pq-downgrade": "high",
+    "qv-key-establishment": "high",
+    "qv-signature": "high",
+    "qv-unspecified": "high",
+    "pq-not-enabled": "high",
+    "tls12-max": "medium",
+    "legacy-hash": "high",
+    "pqc-draft": "medium",
+    "dependency-below-floor": "medium",
+    "runtime-below-floor": "medium",
+    "dependency-no-pqc": "low",
+    "pqc-prestandard": "medium",
+    "pqc": "info",
+    "hybrid": "info",
+    "symmetric": "info",
+    "dependency": "info",
+    "legacy-hash-mention": "low"
+  },
+  "overrides": [
+    {
+      "algorithm": "ML-KEM",
+      "param_not_in": [
+        "1024"
+      ],
+      "severity": "medium",
+      "note": "CNSA 2.0 requires ML-KEM-1024."
+    },
+    {
+      "algorithm": "ML-DSA",
+      "param_not_in": [
+        "87"
+      ],
+      "severity": "medium",
+      "note": "CNSA 2.0 requires ML-DSA-87."
+    },
+    {
+      "algorithm": "SLH-DSA",
+      "severity": "medium",
+      "note": "SLH-DSA is not a CNSA 2.0 algorithm (use ML-DSA-87 or LMS/XMSS for firmware)."
+    },
+    {
+      "algorithm": "HYBRID-KEM",
+      "param_not_in": [
+        "SecP384r1MLKEM1024",
+        "X448MLKEM1024"
+      ],
+      "severity": "medium",
+      "note": "CNSA 2.0 requires ML-KEM-1024."
+    },
+    {
+      "algorithm": "AES",
+      "param_not_in": [
+        "256"
+      ],
+      "severity": "medium",
+      "note": "CNSA 2.0 requires AES-256."
+    },
+    {
+      "algorithm": "CHACHA20",
+      "severity": "medium",
+      "note": "ChaCha20 is not a CNSA 2.0 algorithm."
+    }
+  ],
+  "deadlines": {
+    "qv-key-establishment": "CNSA 2.0: new NSS acquisitions compliant from 2027-01-01; networking equipment exclusive by 2030; web/cloud and OS by 2033; all NSS by 2035.",
+    "qv-signature": "CNSA 2.0: software/firmware signing exclusive by 2030; web/cloud and OS by 2033; all NSS by 2035.",
+    "qv-unspecified": "CNSA 2.0: all NSS quantum-resistant by 2035; most categories by 2030-2033.",
+    "pq-downgrade": "CNSA 2.0: networking equipment exclusive by 2030; web/cloud by 2033.",
+    "pq-not-enabled": "CNSA 2.0: networking equipment exclusive by 2030; web/cloud by 2033.",
+    "tls12-max": "TLS 1.3 required by 2030-01-02 (OMB M-26-15).",
+    "legacy-protocol": "Already disallowed.",
+    "broken": "Already disallowed.",
+    "legacy-hash": "Not CNSA 2.0 compliant (SHA-384/512 required).",
+    "pqc-draft": "Replace with ML-KEM-1024 / ML-DSA-87.",
+    "legacy-hash-mention": "Not CNSA 2.0 compliant (SHA-384/512 required)."
+  }
+}

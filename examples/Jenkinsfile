@@ -1,0 +1,36 @@
+// QSCS is installed from its own pinned source into a tool venv OUTSIDE the scanned workspace.
+// Nothing from the scanned repository is installed or executed, and reports are written outside it.
+pipeline {
+    agent any
+    environment {
+        QSCS_VERSION = 'v1.0.0'                       // pin a reviewed tag
+        QSCS_HOME    = "${WORKSPACE_TMP}/qscs-tool"
+        QSCS_OUT     = "${WORKSPACE_TMP}/qscs-report"
+    }
+    stages {
+        stage('Install QSCS') {
+            steps {
+                sh '''
+                    python3 -m venv "$QSCS_HOME"
+                    "$QSCS_HOME/bin/pip" install --no-deps "git+https://YOUR-GIT-HOST/qscs.git@${QSCS_VERSION}"
+                '''
+            }
+        }
+        stage('PQC scan') {
+            steps {
+                sh '''
+                    rm -rf "$QSCS_OUT"
+                    "$QSCS_HOME/bin/qscs" "$WORKSPACE" -f text,json,html,sarif,cbom -o "$QSCS_OUT" --no-color \
+                        --fail-on never
+                    # After triage: --baseline qscs-baseline.json --new-only --fail-on high
+                '''
+            }
+        }
+    }
+    post {
+        always {
+            sh 'mkdir -p qscs-report && cp -r "$QSCS_OUT"/. qscs-report/ || true'   // qscs-report/ is excluded from scans by default
+            archiveArtifacts artifacts: 'qscs-report/**', allowEmptyArchive: true
+        }
+    }
+}

@@ -1,0 +1,4 @@
+cryptography==42.0.5  # QSCS-EXPECT[DEP001,DEP002]
+pycryptodome==3.20.0  # QSCS-EXPECT[DEP001,DEP004]
+requests==2.32.0
+cryptography-extras==1.0

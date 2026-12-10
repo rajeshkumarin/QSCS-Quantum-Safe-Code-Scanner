@@ -1,0 +1,56 @@
+name: "QSCS - Quantum-Safe Code Scanner"
+description: "Read-only cryptographic inventory and post-quantum readiness scan with SARIF and CycloneDX CBOM output"
+branding:
+  icon: "shield"
+  color: "blue"
+inputs:
+  path:
+    description: "Directory to scan"
+    default: "."
+  profile:
+    description: "Severity profile: nist or cnsa2"
+    default: "nist"
+  fail-on:
+    description: "never, critical, high, medium, low or info"
+    default: "never"
+  baseline:
+    description: "Optional baseline file; with it only new findings gate the build"
+    default: ""
+  output-dir:
+    description: "Report directory (kept outside the scanned tree by default)"
+    default: "${{ runner.temp }}/qscs-report"
+  upload-sarif:
+    description: "Upload SARIF to GitHub code scanning"
+    default: "true"
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install QSCS from this action (never from the scanned repository)
+      shell: bash
+      run: python -m pip install --disable-pip-version-check --no-deps "${{ github.action_path }}"
+    - name: Scan
+      shell: bash
+      run: |
+        set +e
+        args=("${{ inputs.path }}" -f text,json,html,sarif,cbom -o "${{ inputs.output-dir }}" --profile "${{ inputs.profile }}" --fail-on "${{ inputs.fail-on }}" --no-color)
+        if [ -n "${{ inputs.baseline }}" ]; then args+=(--baseline "${{ inputs.baseline }}" --new-only); fi
+        qscs "${args[@]}"
+        echo "QSCS_EXIT=$?" >> "$GITHUB_ENV"
+    - name: Upload SARIF
+      if: ${{ inputs.upload-sarif == 'true' && always() }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: "${{ inputs.output-dir }}/report.sarif"
+        category: qscs
+    - name: Upload reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: qscs-report
+        path: "${{ inputs.output-dir }}"
+    - name: Apply gate
+      shell: bash
+      run: exit "${QSCS_EXIT:-0}"

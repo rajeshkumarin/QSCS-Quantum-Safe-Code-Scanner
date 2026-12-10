@@ -1,0 +1,9 @@
+# QSCS's own rule data, test corpus and research notes name algorithms by design.
+src/qscs/catalog.py
+src/qscs/rules.py
+src/qscs/data/
+src/qscs/detect/
+src/qscs/output/
+tests/
+research_notes/
+reports/

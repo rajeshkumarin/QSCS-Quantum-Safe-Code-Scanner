@@ -1,0 +1,10 @@
+DESCRIPTION = "Responsive design for the ecosystem"
+version_note = "Requires TLSv1.2 or TLSv1.3"
+parse_result = "parsable versatile"
+desktop = "DES-ktop"
+sha1sum_tool = "sha1sum"
+EC2_INSTANCE = "ec2"
+city = "Versailles"
+timeout_ms = 1024
+groups = ["admins", "users"]
+protocols = ["http", "grpc"]

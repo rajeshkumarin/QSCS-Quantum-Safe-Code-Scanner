@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qscs"
+version = "1.0.0"
+description = "Read-only cross-language cryptographic inventory and post-quantum readiness scanner (SARIF + CycloneDX CBOM)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "QSCS contributors"}]
+dependencies = []
+keywords = ["post-quantum", "cryptography", "cbom", "sarif", "security", "pqc"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Security :: Cryptography",
+    "Environment :: Console",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "jsonschema>=4.18"]
+
+[project.scripts]
+qscs = "qscs.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+qscs = ["data/*.json", "data/profiles/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

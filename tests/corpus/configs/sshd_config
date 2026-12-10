@@ -1,0 +1,4 @@
+KexAlgorithms curve25519-sha256,diffie-hellman-group14-sha256  # QSCS-EXPECT[PQC016,PQC005,PQC004]
+HostKeyAlgorithms ssh-ed25519,rsa-sha2-512  # QSCS-EXPECT[PQC003,PQC001]
+PubkeyAcceptedAlgorithms +ssh-rsa  # QSCS-EXPECT[PQC001]
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com  # QSCS-EXPECT[PQC011]

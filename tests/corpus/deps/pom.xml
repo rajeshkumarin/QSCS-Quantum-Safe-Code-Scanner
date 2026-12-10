@@ -1,0 +1,18 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <properties>
+    <java.version>17</java.version> <!-- QSCS-EXPECT[DEP003] -->
+    <bc.version>1.78</bc.version>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcprov-jdk18on</artifactId> <!-- QSCS-EXPECT[DEP001,DEP002] -->
+      <version>${bc.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework</groupId>
+      <artifactId>spring-core</artifactId>
+      <version>6.1.0</version>
+    </dependency>
+  </dependencies>
+</project>

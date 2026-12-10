@@ -1,0 +1,106 @@
+{
+  "_comment": "kind: pqc (implements PQC), floor (PQC since version), classical (no PQC), inventory (crypto library, PQC status depends on backend). Floors come from release notes as of Dec 2026; verify before enforcing.",
+  "pypi": {
+    "cryptography": {"kind": "floor", "pqc_since": "48.0.0", "note": "ML-KEM/ML-DSA with OpenSSL 3.5+ wheels from 48 (47 required AWS-LC/BoringSSL builds); some sources say 49."},
+    "pycryptodome": {"kind": "classical"},
+    "pycryptodomex": {"kind": "classical"},
+    "pycrypto": {"kind": "classical", "note": "Unmaintained since 2013."},
+    "pyopenssl": {"kind": "inventory"},
+    "pynacl": {"kind": "classical"},
+    "ecdsa": {"kind": "classical"},
+    "rsa": {"kind": "classical"},
+    "pyjwt": {"kind": "inventory"},
+    "python-jose": {"kind": "classical"},
+    "jwcrypto": {"kind": "inventory"},
+    "authlib": {"kind": "inventory"},
+    "paramiko": {"kind": "inventory"},
+    "liboqs-python": {"kind": "pqc"},
+    "oqs": {"kind": "pqc"},
+    "pqcrypto": {"kind": "pqc"},
+    "kyber-py": {"kind": "pqc"}
+  },
+  "npm": {
+    "node-forge": {"kind": "classical"},
+    "jsonwebtoken": {"kind": "classical"},
+    "jose": {"kind": "inventory"},
+    "elliptic": {"kind": "classical"},
+    "node-rsa": {"kind": "classical"},
+    "tweetnacl": {"kind": "classical"},
+    "jsrsasign": {"kind": "classical"},
+    "crypto-js": {"kind": "inventory"},
+    "@noble/curves": {"kind": "classical"},
+    "@noble/ed25519": {"kind": "classical"},
+    "@noble/post-quantum": {"kind": "pqc"},
+    "openpgp": {"kind": "inventory"},
+    "selfsigned": {"kind": "classical"}
+  },
+  "go": {
+    "golang.org/x/crypto": {"kind": "inventory"},
+    "github.com/cloudflare/circl": {"kind": "pqc"},
+    "github.com/golang-jwt/jwt": {"kind": "classical"},
+    "github.com/golang-jwt/jwt/v4": {"kind": "classical"},
+    "github.com/golang-jwt/jwt/v5": {"kind": "classical"},
+    "github.com/go-jose/go-jose/v3": {"kind": "classical"},
+    "github.com/go-jose/go-jose/v4": {"kind": "inventory"},
+    "github.com/open-quantum-safe/liboqs-go": {"kind": "pqc"}
+  },
+  "maven": {
+    "org.bouncycastle:bcprov-jdk18on": {"kind": "floor", "pqc_since": "1.79", "note": "ML-KEM/ML-DSA/SLH-DSA primitives from 1.79; hybrid TLS in bctls 1.81."},
+    "org.bouncycastle:bcprov-jdk15to18": {"kind": "floor", "pqc_since": "1.79"},
+    "org.bouncycastle:bcprov-jdk15on": {"kind": "classical", "note": "Legacy artifact (last release 1.70); migrate to bcprov-jdk18on >= 1.79."},
+    "org.bouncycastle:bctls-jdk18on": {"kind": "floor", "pqc_since": "1.81", "note": "Hybrid ML-KEM TLS from 1.81."},
+    "org.bouncycastle:bcpkix-jdk18on": {"kind": "floor", "pqc_since": "1.79"},
+    "io.jsonwebtoken:jjwt": {"kind": "classical"},
+    "io.jsonwebtoken:jjwt-api": {"kind": "classical"},
+    "io.jsonwebtoken:jjwt-impl": {"kind": "classical"},
+    "com.nimbusds:nimbus-jose-jwt": {"kind": "inventory"},
+    "com.auth0:java-jwt": {"kind": "classical"},
+    "org.conscrypt:conscrypt-openjdk": {"kind": "inventory"},
+    "org.conscrypt:conscrypt-openjdk-uber": {"kind": "inventory"}
+  },
+  "cargo": {
+    "rustls": {"kind": "floor", "pqc_since": "0.23.22", "note": "X25519MLKEM768 with the aws-lc-rs provider from 0.23.22."},
+    "ring": {"kind": "classical"},
+    "rsa": {"kind": "classical"},
+    "p256": {"kind": "classical"},
+    "p384": {"kind": "classical"},
+    "k256": {"kind": "classical"},
+    "ed25519-dalek": {"kind": "classical"},
+    "x25519-dalek": {"kind": "classical"},
+    "openssl": {"kind": "inventory"},
+    "aws-lc-rs": {"kind": "pqc"},
+    "ml-kem": {"kind": "pqc"},
+    "ml-dsa": {"kind": "pqc"},
+    "slh-dsa": {"kind": "pqc"},
+    "pqcrypto": {"kind": "pqc"},
+    "oqs": {"kind": "pqc"},
+    "jsonwebtoken": {"kind": "classical"}
+  },
+  "nuget": {
+    "BouncyCastle.Cryptography": {"kind": "inventory"},
+    "Portable.BouncyCastle": {"kind": "classical", "note": "Superseded by BouncyCastle.Cryptography."},
+    "System.IdentityModel.Tokens.Jwt": {"kind": "classical"},
+    "Microsoft.IdentityModel.Tokens": {"kind": "inventory"},
+    "jose-jwt": {"kind": "classical"}
+  },
+  "composer": {
+    "phpseclib/phpseclib": {"kind": "classical"},
+    "firebase/php-jwt": {"kind": "classical"},
+    "lcobucci/jwt": {"kind": "classical"},
+    "web-token/jwt-framework": {"kind": "inventory"},
+    "paragonie/sodium_compat": {"kind": "classical"}
+  },
+  "gem": {
+    "jwt": {"kind": "classical"},
+    "rbnacl": {"kind": "classical"},
+    "ed25519": {"kind": "classical"},
+    "openssl": {"kind": "inventory"},
+    "net-ssh": {"kind": "inventory"}
+  },
+  "runtimes": {
+    "go": {"pqc_since": "1.24", "note": "crypto/mlkem and default X25519MLKEM768 in crypto/tls from Go 1.24."},
+    "dotnet": {"pqc_since": "10.0", "note": "MLKem/MLDsa/SlhDsa from .NET 10 (Linux needs OpenSSL 3.5+)."},
+    "java": {"pqc_since": "24", "note": "ML-KEM/ML-DSA (JEP 496/497) from JDK 24; hybrid TLS (JEP 527) in JDK 27 and JDK 25 via the Oct 2026 CPU."},
+    "node": {"pqc_since": "24.7.0", "note": "ML-KEM in WebCrypto from Node 24.7 (requires OpenSSL 3.5)."}
+  }
+}

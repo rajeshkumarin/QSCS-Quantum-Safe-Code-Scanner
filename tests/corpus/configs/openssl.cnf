@@ -1,0 +1,4 @@
+[system_default_sect]
+MinProtocol = TLSv1  # QSCS-EXPECT[PQC008]
+Groups = X25519:P-256  # QSCS-EXPECT[PQC016,PQC005,PQC002]
+CipherString = DEFAULT@SECLEVEL=2
